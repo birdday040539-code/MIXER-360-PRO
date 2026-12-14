@@ -66,10 +66,10 @@ import kotlin.math.abs
 fun GraphicEqScreen(
     uiState: MixerUiState,
     onBandGainChange: (Int, Float) -> Unit,
-    onเสียงราบเรียบten: () -> Unit,
-    onรีเซ็ต: () -> Unit,
+    onFlatten: () -> Unit,
+    onReset: () -> Unit,
     onToggleBypass: () -> Unit,
-    onApplyพรีเซ็ต: (String) -> Unit,
+    onApplyPreset: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val geq = uiState.graphicEq
@@ -90,7 +90,7 @@ fun GraphicEqScreen(
         ) {
             // Header & Controls
             StudioModuleCard(
-                title = "04 GRAPHIC อีควอไลเซอร์ (31-BAND ISO 1/3 OCT)",
+                title = "04 กราฟิกอีควอไลเซอร์ (31 แบนด์ ISO 1/3 Oct)",
                 subtitle = "พรีเซ็ต: ${geq.activePresetName} • ช่วง ±15 dB • แตะเฟดเดอร์สองครั้งเพื่อตั้งศูนย์",
                 accentColor = if (geq.bypassed) SignalAmber else SignalCyan,
                 headerAction = {
@@ -102,7 +102,7 @@ fun GraphicEqScreen(
                             modifier = Modifier.testTag("geq_bypass_button")
                         )
                         OutlinedButton(
-                            onClick = onเสียงราบเรียบten,
+                            onClick = onFlatten,
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("geq_flat_button")
@@ -110,7 +110,7 @@ fun GraphicEqScreen(
                             Text("เสียงราบเรียบ", fontSize = 11.sp, color = TextPrimary)
                         }
                         OutlinedButton(
-                            onClick = onรีเซ็ต,
+                            onClick = onReset,
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("geq_reset_button")
