@@ -19,9 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.แก้ไข
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.บันทึก
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,12 +76,12 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun PresetSettingsScreen(
     uiState: MixerUiState,
-    onSavePreset: (String) -> Unit,
-    onLoadPreset: (PresetEntity) -> Unit,
-    onRenamePreset: (Long, String) -> Unit,
-    onDeletePreset: (Long) -> Unit,
-    onSaveScene: (String) -> Unit,
-    onLoadScene: (SceneEntity) -> Unit,
+    onบันทึกพรีเซ็ต: (String) -> Unit,
+    onโหลดพรีเซ็ต: (PresetEntity) -> Unit,
+    onRenameพรีเซ็ต: (Long, String) -> Unit,
+    onDeleteพรีเซ็ต: (Long) -> Unit,
+    onบันทึกScene: (String) -> Unit,
+    onโหลดScene: (SceneEntity) -> Unit,
     onRenameScene: (Long, String) -> Unit,
     onDeleteScene: (Long) -> Unit,
     onUpdateDspConfig: ((DspConfiguration) -> DspConfiguration) -> Unit,
@@ -104,8 +104,8 @@ fun PresetSettingsScreen(
         // Presets Manager (Room SQLite Persisted)
         item {
             StudioModuleCard(
-                title = "09 CONSOLE PRESETS (${uiState.presets.size})",
-                subtitle = "Persisted locally in Room SQLite • Captures EQ, GEQ, FX & Master",
+                title = "09 CONSOLE ตั้งค่า (${uiState.presets.size})",
+                subtitle = "Persisted locally in Room SQLite • Captures อีควอไลเซอร์, กราฟิก อีควอไลเซอร์, เอฟเฟกต์ & มิกเซอร์",
                 accentColor = SignalCyan
             ) {
                 Row(
@@ -116,7 +116,7 @@ fun PresetSettingsScreen(
                     OutlinedTextField(
                         value = newPresetName,
                         onValueChange = { newPresetName = it },
-                        label = { Text("New Preset Name", fontSize = 12.sp) },
+                        label = { Text("ชื่อพรีเซ็ตใหม่", fontSize = 12.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = SignalCyan,
@@ -131,7 +131,7 @@ fun PresetSettingsScreen(
                     Button(
                         onClick = {
                             if (newPresetName.isNotBlank()) {
-                                onSavePreset(newPresetName)
+                                onบันทึกPreset(newPresetName)
                                 newPresetName = ""
                             }
                         },
@@ -144,9 +144,9 @@ fun PresetSettingsScreen(
                             .height(52.dp)
                             .testTag("save_preset_button")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.บันทึก, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Save")
+                        Text("บันทึก")
                     }
                 }
 
@@ -180,14 +180,14 @@ fun PresetSettingsScreen(
                                     )
                                 }
                                 OutlinedButton(
-                                    onClick = { onLoadPreset(preset) },
+                                    onClick = { onโหลดPreset(preset) },
                                     border = BorderStroke(1.dp, SignalEmerald.copy(alpha = 0.6f)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.testTag("load_preset_${preset.id}")
                                 ) {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = SignalEmerald)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Load", fontSize = 11.sp, color = SignalEmerald)
+                                    Text("โหลด", fontSize = 11.sp, color = SignalEmerald)
                                 }
                                 IconButton(
                                     onClick = {
@@ -196,13 +196,13 @@ fun PresetSettingsScreen(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Rename Preset", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.แก้ไข, contentDescription = "เปลี่ยนชื่อพรีเซ็ต", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onDeletePreset(preset.id) },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete Preset", tint = SignalCoral, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = "ลบพรีเซ็ต", tint = SignalCoral, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -214,8 +214,8 @@ fun PresetSettingsScreen(
         // Scenes Manager (Room SQLite Persisted)
         item {
             StudioModuleCard(
-                title = "SHOW SCENES (${uiState.scenes.size})",
-                subtitle = "Full Console Routing + DSP Show Cue Recall",
+                title = "ฉากการตั้งค่า (${uiState.scenes.size})",
+                subtitle = "เรียกคืนเส้นทางเสียงและค่าคอนโซลทั้งหมด",
                 accentColor = SignalAmber
             ) {
                 Row(
@@ -226,7 +226,7 @@ fun PresetSettingsScreen(
                     OutlinedTextField(
                         value = newSceneName,
                         onValueChange = { newSceneName = it },
-                        label = { Text("New Scene Name", fontSize = 12.sp) },
+                        label = { Text("ชื่อฉากใหม่", fontSize = 12.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = SignalAmber,
@@ -241,7 +241,7 @@ fun PresetSettingsScreen(
                     Button(
                         onClick = {
                             if (newSceneName.isNotBlank()) {
-                                onSaveScene(newSceneName)
+                                onบันทึกScene(newSceneName)
                                 newSceneName = ""
                             }
                         },
@@ -254,9 +254,9 @@ fun PresetSettingsScreen(
                             .height(52.dp)
                             .testTag("save_scene_button")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.บันทึก, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Save")
+                        Text("บันทึก")
                     }
                 }
 
@@ -297,11 +297,11 @@ fun PresetSettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedButton(
-                                    onClick = { onLoadScene(scene) },
+                                    onClick = { onโหลดScene(scene) },
                                     border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.6f)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Recall", fontSize = 11.sp, color = SignalAmber)
+                                    Text("เรียกใช้", fontSize = 11.sp, color = SignalAmber)
                                 }
                                 IconButton(
                                     onClick = {
@@ -310,13 +310,13 @@ fun PresetSettingsScreen(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Rename Scene", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.แก้ไข, contentDescription = "เปลี่ยนชื่อฉาก", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onDeleteScene(scene.id) },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete Scene", tint = SignalCoral, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = "ลบฉาก", tint = SignalCoral, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -329,11 +329,11 @@ fun PresetSettingsScreen(
         item {
             val dsp = uiState.dspConfig
             StudioModuleCard(
-                title = "AUDIO ENGINE SETTINGS (BUILD 002 TARGET)",
-                subtitle = "Persisted via DataStore • Passed to Oboe AudioEngineInterface",
+                title = "ตั้งค่าระบบเสียง (เป้าหมายรุ่น 002)",
+                subtitle = "บันทึกผ่าน DataStore • ส่งต่อไปยัง AudioEngineInterface ของ Oboe",
                 accentColor = SignalViolet
             ) {
-                Text("SAMPLE RATE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("อัตราสุ่มตัวอย่าง", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(44100, 48000, 96000).forEach { sr ->
@@ -346,7 +346,7 @@ fun PresetSettingsScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("BUFFER SIZE (FRAMES)", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("ขนาดบัฟเฟอร์ (เฟรม)", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -362,7 +362,7 @@ fun PresetSettingsScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("BACKEND TARGET", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("ระบบประมวลผลเป้าหมาย", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -379,14 +379,14 @@ fun PresetSettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 SettingSwitchRow(
-                    label = "Low-Latency Performance Mode",
+                    label = "โหมดประสิทธิภาพความหน่วงต่ำ",
                     checked = dsp.lowLatencyMode,
-                    onCheckedChange = { c -> onUpdateDspConfig { it.copy(lowLatencyMode = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateDspConfig { it.copy(lowLatencyMode = c) } }
                 )
                 SettingSwitchRow(
-                    label = "Float32 Internal DSP Precision",
+                    label = "ความละเอียด DSP ภายใน Float32",
                     checked = dsp.float32Processing,
-                    onCheckedChange = { c -> onUpdateDspConfig { it.copy(float32Processing = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateDspConfig { it.copy(float32Processing = c) } }
                 )
             }
         }
@@ -395,32 +395,32 @@ fun PresetSettingsScreen(
         item {
             val ui = uiState.uiSettings
             StudioModuleCard(
-                title = "UI SETTINGS",
-                subtitle = "Persisted Console Interface Preferences",
+                title = "ตั้งค่าหน้าจอ",
+                subtitle = "บันทึกการตั้งค่าหน้าจอคอนโซล",
                 accentColor = SignalCyan
             ) {
                 SettingSwitchRow(
-                    label = "Show Numeric dB Readouts",
+                    label = "แสดงค่าตัวเลข dB",
                     checked = ui.showDbReadouts,
-                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(showDbReadouts = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(showDbReadouts = c) } }
                 )
                 SettingSwitchRow(
-                    label = "Meter Peak Hold Latch",
+                    label = "ค้างค่าพีคบนมิเตอร์",
                     checked = ui.meterPeakHold,
-                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(meterPeakHold = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(meterPeakHold = c) } }
                 )
                 SettingSwitchRow(
-                    label = "Compact Fader Density",
+                    label = "โหมดเฟดเดอร์แบบกระชับ",
                     checked = ui.compactFaders,
-                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(compactFaders = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(compactFaders = c) } }
                 )
                 SettingSwitchRow(
-                    label = "Keep Screen On in Studio View",
+                    label = "เปิดหน้าจอค้างในโหมดสตูดิโอ",
                     checked = ui.keepScreenOn,
-                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(keepScreenOn = c) } }
+                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(keepScreenOn = c) } }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("DEFAULT LANDING PAGE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("หน้าเริ่มต้น", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -441,8 +441,8 @@ fun PresetSettingsScreen(
         // About MIXER 360 PRO & DSP Pipeline Architecture
         item {
             StudioModuleCard(
-                title = "ABOUT MIXER 360 PRO",
-                subtitle = "Build 001 — Professional Mobile Audio Studio UI Framework",
+                title = "เกี่ยวกับ MIXER 360 PRO",
+                subtitle = "รุ่น 001 — โครงสร้างหน้าจอสตูดิโอเสียงระดับมืออาชีพบนมือถือ",
                 accentColor = SignalEmerald,
                 headerAction = {
                     LedStatusPill(
@@ -452,12 +452,12 @@ fun PresetSettingsScreen(
                 }
             ) {
                 Text(
-                    text = "Build 001 establishes all 9 interactive console screens, mathematical EQ response visualization, 8-slot FX architecture, Room/DataStore persistence, and DSP-ready interfaces for Build 002 Native Kotlin + C++ / Oboe DSP integration.",
+                    text = "Build 001 establishes all 9 interactive console screens, mathematical อีควอไลเซอร์ response visualization, 8-slot เอฟเฟกต์ architecture, Room/DataStore persistence, and DSP-ready interfaces for Build 002 Native Kotlin + C++ / Oboe DSP integration.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("DSP-READY SIGNAL PIPELINE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalCyan)
+                Text("เส้นทางสัญญาณที่เตรียมพร้อมสำหรับ DSP", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalCyan)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -503,7 +503,7 @@ fun PresetSettingsScreen(
 
     renamePresetTarget?.let { target ->
         RenameDialog(
-            title = "Rename Preset",
+            title = "เปลี่ยนชื่อพรีเซ็ต",
             value = renameInput,
             onValueChange = { renameInput = it },
             onConfirm = {
@@ -516,7 +516,7 @@ fun PresetSettingsScreen(
 
     renameSceneTarget?.let { target ->
         RenameDialog(
-            title = "Rename Scene",
+            title = "เปลี่ยนชื่อฉาก",
             value = renameInput,
             onValueChange = { renameInput = it },
             onConfirm = {
@@ -532,7 +532,7 @@ fun PresetSettingsScreen(
 private fun SettingSwitchRow(
     label: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onตรวจสอบedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -544,7 +544,7 @@ private fun SettingSwitchRow(
         Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onตรวจสอบedChange = onตรวจสอบedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = StudioInsetWell,
                 checkedTrackColor = SignalCyan
@@ -580,12 +580,12 @@ private fun RenameDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Save", color = SignalCyan)
+                Text("บันทึก", color = SignalCyan)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+                Text("ยกเลิก", color = TextSecondary)
             }
         }
     )
