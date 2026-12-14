@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.หยุดชั่วคราว
-import androidx.compose.material.icons.filled.เล่นArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -36,8 +36,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.models.Musicเล่นerState
-import com.example.audio.models.เล่นerSourceMode
+import com.example.audio.models.MusicPlayerState
+import com.example.audio.models.PlayerSourceMode
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalCyan
@@ -50,12 +50,12 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun MiniMusicเล่นer(
-    playerState: Musicเล่นerState,
-    onToggleเล่นหยุดชั่วคราว: () -> Unit,
+fun MiniMusicPlayer(
+    playerState: MusicPlayerState,
+    onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onExpandเล่นer: () -> Unit,
+    onExpandPlayer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = playerState.currentTrack
@@ -80,13 +80,13 @@ fun MiniMusicเล่นer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
-                color = if (playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED) SignalAmber else SignalCyan,
+                color = if (playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED) SignalAmber else SignalCyan,
                 trackColor = StudioInsetWell
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onExpandเล่นer)
+                    .clickable(onClick = onExpandPlayer)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -113,9 +113,9 @@ fun MiniMusicเล่นer(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when {
-                                playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED &&
+                                playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
                                     !playerState.youtubeLoadedVideoId.isNullOrBlank() ->
-                                    "YouTube Embed: ${playerState.youtubeLoadedVideoId}"
+                                    "YouTube Embed: ${playerState.youtubeโหลดedVideoId}"
                                 track != null -> track.title
                                 else -> "ยังไม่มีเพลงจากเครื่อง"
                             },
@@ -127,7 +127,7 @@ fun MiniMusicเล่นer(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = when {
-                                    playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED ->
+                                    playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED ->
                                         "โหมดตามข้อกำหนด • ยังไม่ผ่าน DSP ภายในแอป"
                                     track != null ->
                                         "${track.artist} • ${formatTimeMs(playerState.positionMs)} / ${formatTimeMs(playerState.durationMs)}"
@@ -157,7 +157,7 @@ fun MiniMusicเล่นer(
                         )
                     }
                     Surface(
-                        onClick = onToggleเล่นหยุดชั่วคราว,
+                        onClick = onTogglePlayPause,
                         shape = CircleShape,
                         color = SignalCyan.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, SignalCyan.copy(alpha = 0.6f)),
@@ -167,8 +167,8 @@ fun MiniMusicเล่นer(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (playerState.isเล่นing) Icons.Default.หยุดชั่วคราว else Icons.Default.เล่นArrow,
-                                contentDescription = if (playerState.isเล่นing) "หยุดชั่วคราว" else "เล่น",
+                                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (playerState.isPlaying) "หยุดชั่วคราว" else "เล่น",
                                 tint = SignalCyan,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -187,7 +187,7 @@ fun MiniMusicเล่นer(
                         )
                     }
                     IconButton(
-                        onClick = onExpandเล่นer,
+                        onClick = onExpandPlayer,
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("mini_player_expand")
