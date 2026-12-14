@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.หยุดชั่วคราว
+import androidx.compose.material.icons.filled.เล่นArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -36,8 +36,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.models.MusicPlayerState
-import com.example.audio.models.PlayerSourceMode
+import com.example.audio.models.Musicเล่นerState
+import com.example.audio.models.เล่นerSourceMode
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalCyan
@@ -50,12 +50,12 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun MiniMusicPlayer(
-    playerState: MusicPlayerState,
-    onTogglePlayPause: () -> Unit,
+fun MiniMusicเล่นer(
+    playerState: Musicเล่นerState,
+    onToggleเล่นหยุดชั่วคราว: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onExpandPlayer: () -> Unit,
+    onExpandเล่นer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = playerState.currentTrack
@@ -80,13 +80,13 @@ fun MiniMusicPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
-                color = if (playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED) SignalAmber else SignalCyan,
+                color = if (playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED) SignalAmber else SignalCyan,
                 trackColor = StudioInsetWell
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onExpandPlayer)
+                    .clickable(onClick = onExpandเล่นer)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -104,7 +104,7 @@ fun MiniMusicPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MusicNote,
-                            contentDescription = "Current track",
+                            contentDescription = "เพลงปัจจุบัน",
                             tint = if (track != null) SignalCyan else TextMuted,
                             modifier = Modifier.size(18.dp)
                         )
@@ -113,11 +113,11 @@ fun MiniMusicPlayer(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when {
-                                playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
+                                playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED &&
                                     !playerState.youtubeLoadedVideoId.isNullOrBlank() ->
                                     "YouTube Embed: ${playerState.youtubeLoadedVideoId}"
                                 track != null -> track.title
-                                else -> "No Local Track Loaded"
+                                else -> "ยังไม่มีเพลงจากเครื่อง"
                             },
                             style = MaterialTheme.typography.titleSmall,
                             color = TextPrimary,
@@ -127,11 +127,11 @@ fun MiniMusicPlayer(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = when {
-                                    playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED ->
-                                        "Policy Mode • No Internal DSP"
+                                    playerState.playerSourceMode == เล่นerSourceMode.YOUTUBE_EMBED ->
+                                        "โหมดตามข้อกำหนด • ยังไม่ผ่าน DSP ภายในแอป"
                                     track != null ->
                                         "${track.artist} • ${formatTimeMs(playerState.positionMs)} / ${formatTimeMs(playerState.durationMs)}"
-                                    else -> "Tap to load audio or open Player"
+                                    else -> "แตะเพื่อโหลดเพลงหรือเปิดเครื่องเล่น"
                                 },
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
@@ -152,12 +152,12 @@ fun MiniMusicPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
-                            contentDescription = "Previous track",
+                            contentDescription = "เพลงก่อนหน้า",
                             tint = TextPrimary
                         )
                     }
                     Surface(
-                        onClick = onTogglePlayPause,
+                        onClick = onToggleเล่นหยุดชั่วคราว,
                         shape = CircleShape,
                         color = SignalCyan.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, SignalCyan.copy(alpha = 0.6f)),
@@ -167,8 +167,8 @@ fun MiniMusicPlayer(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                                imageVector = if (playerState.isเล่นing) Icons.Default.หยุดชั่วคราว else Icons.Default.เล่นArrow,
+                                contentDescription = if (playerState.isเล่นing) "หยุดชั่วคราว" else "เล่น",
                                 tint = SignalCyan,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -182,19 +182,19 @@ fun MiniMusicPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next track",
+                            contentDescription = "เพลงถัดไป",
                             tint = TextPrimary
                         )
                     }
                     IconButton(
-                        onClick = onExpandPlayer,
+                        onClick = onExpandเล่นer,
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("mini_player_expand")
                     ) {
                         Icon(
                             imageVector = Icons.Default.OpenInFull,
-                            contentDescription = "Expand Music Player",
+                            contentDescription = "ขยายเครื่องเล่นเพลง",
                             tint = TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
