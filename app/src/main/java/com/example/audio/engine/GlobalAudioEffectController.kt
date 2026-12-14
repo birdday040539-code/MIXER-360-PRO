@@ -489,6 +489,12 @@ class GlobalAudioEffectController(
                 if (code == AudioEffect.SUCCESS && effect.hasControl() && effect.getEnabled()) {
                     effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
                 }
+                // Prefer a real player session when one is announced. Keep Session 0
+                // only as a fallback when no external player session is available.
+                handle?.let { fallback ->
+                    handle = null
+                    runCatching { fallback.release() }
+                }
             }.onFailure {
                 extraSessionHandles.remove(sessionId)
                 runCatching { effect.release() }
@@ -500,13 +506,56 @@ class GlobalAudioEffectController(
     fun onAudioSessionClosed(sessionId: Int) {
         synchronized(lock) {
             extraSessionHandles.remove(sessionId)?.let { runCatching { it.release() } }
+            if (requestedEnabled && extraSessionHandles.isEmpty() && handle == null) {
+                startSessionZeroFallbackLocked()
+            }
             refreshActiveSessionsLocked()
         }
     }
 
+    /**
+     * Compatibility fallback for Android/OEM audio stacks that expose the global
+     * output mix through AudioEffect session 0. This is device-dependent; it is
+     * never presented as a confirmed per-app session.
+     */
+    private fun startSessionZeroFallbackLocked() {
+        if (!requestedEnabled || handle != null || extraSessionHandles.isNotEmpty()) return
+        val effect = runCatching { effectFactory.createSessionZeroEffect() }.getOrNull()
+        if (effect == null) {
+            refreshActiveSessionsLocked()
+            return
+        }
+        handle = effect
+        try {
+            effect.setControlStatusListener { granted ->
+                synchronized(lock) {
+                    if (!requestedEnabled || handle !== effect) return@synchronized
+                    if (granted && effect.getEnabled()) {
+                        runCatching { effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig) }
+                    }
+                    refreshActiveSessionsLocked()
+                }
+            }
+            effect.setEnableStatusListener {
+                synchronized(lock) {
+                    if (!requestedEnabled || handle !== effect) return@synchronized
+                    refreshActiveSessionsLocked()
+                }
+            }
+            val code = effect.setEnabled(true)
+            if (code == AudioEffect.SUCCESS && effect.hasControl() && effect.getEnabled()) {
+                effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
+            }
+        } catch (_: Throwable) {
+            handle = null
+            runCatching { effect.release() }
+        }
+        refreshActiveSessionsLocked()
+    }
+
     private fun refreshActiveSessionsLocked() {
-        val active = extraSessionHandles.values.firstOrNull()
         if (!requestedEnabled) return
+        val active = extraSessionHandles.values.firstOrNull() ?: handle
         if (active == null) {
             _snapshot.value = GlobalEqSnapshot(
                 requestedEnabled = true,
@@ -515,7 +564,7 @@ class GlobalAudioEffectController(
                 effectEnabled = false,
                 bandCount = 0,
                 activeSessionCount = 0,
-                statusMessage = "เปิดโหมดเสียงภายนอกแล้ว — รอแอปเพลงส่ง Audio Session ID ที่รองรับ"
+                statusMessage = "เปิดโหมดเสียงภายนอกแล้ว — ไม่พบช่องทาง AudioEffect ที่อุปกรณ์อนุญาต"
             )
         } else {
             refreshSnapshotLocked(active, errorOverride = null)
@@ -552,18 +601,11 @@ class GlobalAudioEffectController(
                 return
             }
 
-            // Do not instantiate Equalizer(sessionId = 0): it does not guarantee
-            // processing of third-party players. Wait for a real session broadcast.
+            // Restore the legacy global-output Session 0 route as a compatibility
+            // fallback. If a player announces a real session, that session takes priority.
             releaseHandleLocked()
-            _snapshot.value = GlobalEqSnapshot(
-                requestedEnabled = true,
-                state = GlobalEqState.WAITING_FOR_SESSION,
-                hasControl = false,
-                effectEnabled = false,
-                bandCount = 0,
-                activeSessionCount = 0,
-                statusMessage = "เปิดโหมดเสียงภายนอกแล้ว — รอ Audio Session ID จากแอปเพลงที่รองรับ"
-            )
+            startSessionZeroFallbackLocked()
+            refreshActiveSessionsLocked()
         }
     }
 
@@ -582,6 +624,9 @@ class GlobalAudioEffectController(
             lastDspConfig = dspConfig
             if (!requestedEnabled) return
             try {
+                if (handle?.hasControl() == true && handle?.getEnabled() == true) {
+                    runCatching { handle?.applyConsoleState(peq, geq, fxSlots, master, dspConfig) }
+                }
                 for (extra in extraSessionHandles.values) {
                     if (extra.hasControl() && extra.getEnabled()) {
                         runCatching { extra.applyConsoleState(peq, geq, fxSlots, master, dspConfig) }
@@ -631,7 +676,7 @@ class GlobalAudioEffectController(
         val hasControl = effect.hasControl()
         val enabled = effect.getEnabled()
         val bands = effect.bandCount
-        val totalSessions = extraSessionHandles.size
+        val totalSessions = extraSessionHandles.size + if (effect === handle) 1 else 0
 
         val state: GlobalEqState
         val msg: String
@@ -646,7 +691,11 @@ class GlobalAudioEffectController(
             }
             else -> {
                 state = GlobalEqState.CONTROL_ACTIVE
-                msg = "EQ ทำงานในเซสชันที่เชื่อมต่อแล้ว ($totalSessions เซสชัน: ${effect.backendLabel}) — เฉพาะแอปที่ส่ง Audio Session ID และอนุญาตให้ควบคุม"
+                msg = if (effect === handle) {
+                    "ระบบเสียงหลักของเครื่องทำงานผ่าน Session 0 ($totalSessions ช่องทาง) — รองรับตามความสามารถของอุปกรณ์"
+                } else {
+                    "EQ ทำงานในเซสชันแอปที่เชื่อมต่อแล้ว ($totalSessions เซสชัน: ${effect.backendLabel}) — ต้องได้รับสิทธิ์ควบคุมจากระบบ"
+                }
             }
         }
 
