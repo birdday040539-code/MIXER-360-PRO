@@ -27,9 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.models.มิกเซอร์CompressorParams
-import com.example.audio.models.มิกเซอร์LimiterParams
-import com.example.audio.models.มิกเซอร์MixerParameters
+import com.example.audio.models.MasterCompressorParams
+import com.example.audio.models.MasterLimiterParams
+import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.OutputBus
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
@@ -53,11 +53,11 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun มิกเซอร์MixerScreen(
+fun MasterMixerScreen(
     uiState: MixerUiState,
-    onUpdateมิกเซอร์: ((มิกเซอร์MixerParameters) -> มิกเซอร์MixerParameters) -> Unit,
-    onUpdateCompressor: ((มิกเซอร์CompressorParams) -> มิกเซอร์CompressorParams) -> Unit,
-    onUpdateLimiter: ((มิกเซอร์LimiterParams) -> มิกเซอร์LimiterParams) -> Unit,
+    onUpdateMaster: ((MasterMixerParameters) -> MasterMixerParameters) -> Unit,
+    onUpdateCompressor: ((MasterCompressorParams) -> MasterCompressorParams) -> Unit,
+    onUpdateLimiter: ((MasterLimiterParams) -> MasterLimiterParams) -> Unit,
     onSelectOutputBus: (OutputBus) -> Unit,
     onSelectOutputDevice: (Int?) -> Unit,
     onNavigate: (MixerPage) -> Unit,
@@ -73,17 +73,17 @@ fun มิกเซอร์MixerScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // มิกเซอร์ Fader, Mute, Dim, Balance & L/R Meter
+        // Master Fader, Mute, Dim, Balance & L/R Meter
         item {
             StudioModuleCard(
-                title = "08 มาสเตอร์ MIXER",
+                title = "08 มิกเซอร์หลัก",
                 subtitle = "${uiState.routing.outputBus.label} • ${uiState.routing.selectedOutputDeviceName}",
                 accentColor = if (master.masterBypass) SignalAmber else SignalCyan,
                 headerAction = {
                     LedStatusPill(
-                        label = if (master.masterBypass) "DSP ข้ามเอฟเฟกต์ED" else "เตรียม DSP แล้ว",
+                        label = if (master.masterBypass) "ข้าม DSP อยู่" else "เตรียม DSP แล้ว",
                         ledColor = if (master.masterBypass) SignalAmber else SignalEmerald,
-                        onClick = { onUpdateมิกเซอร์ { it.copy(masterBypass = !it.masterBypass) } },
+                        onClick = { onUpdateMaster { it.copy(masterBypass = !it.masterBypass) } },
                         modifier = Modifier.testTag("master_bypass_btn")
                     )
                 }
@@ -93,14 +93,14 @@ fun มิกเซอร์MixerScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // มิกเซอร์ Fader
+                    // Master Fader
                     VerticalStudioFader(
                         label = "หลัก ซ้าย/ขวา",
                         value = master.masterVolumeDb,
                         valueRange = -60f..10f,
                         defaultValue = 0f,
-                        valueText = if (master.muted) "ปิดเสียง" else String.format(java.util.Locale.US, "%+.1f", master.masterVolumeDb),
-                        onValueChange = { v -> onUpdateมิกเซอร์ { it.copy(masterVolumeDb = v) } },
+                        valueText = if (master.muted) "MUTE" else String.format(java.util.Locale.US, "%+.1f", master.masterVolumeDb),
+                        onValueChange = { v -> onUpdateMaster { it.copy(masterVolumeDb = v) } },
                         faderHeight = 200.dp,
                         accentColor = if (master.muted) SignalCoral else SignalCyan,
                         enabled = !master.muted,
@@ -119,7 +119,7 @@ fun มิกเซอร์MixerScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = if (snap.hasAudioSignal) "มาสเตอร์ OUTPUT METER" else "มาสเตอร์ L/R METER (NO SIGNAL)",
+                                    text = if (snap.hasAudioSignal) "มิเตอร์เอาต์พุตหลัก" else "มิเตอร์หลัก ซ้าย/ขวา (ไม่มีสัญญาณ)",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
                                     color = TextSecondary
@@ -137,18 +137,18 @@ fun มิกเซอร์MixerScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ConsoleToggleChip(
-                                label = if (master.muted) "ปิดเสียงD" else "ปิดเสียง",
+                                label = if (master.muted) "MUTED" else "MUTE",
                                 checked = master.muted,
                                 activeColor = SignalCoral,
                                 testTag = "master_mute_btn",
-                                onClick = { onUpdateมิกเซอร์ { it.copy(muted = !it.muted) } }
+                                onClick = { onUpdateMaster { it.copy(muted = !it.muted) } }
                             )
                             ConsoleToggleChip(
                                 label = "ลดระดับ -20 dB",
                                 checked = master.dimEnabled,
                                 activeColor = SignalAmber,
                                 testTag = "master_dim_btn",
-                                onClick = { onUpdateมิกเซอร์ { it.copy(dimEnabled = !it.dimEnabled) } }
+                                onClick = { onUpdateMaster { it.copy(dimEnabled = !it.dimEnabled) } }
                             )
                         }
 
@@ -168,7 +168,7 @@ fun มิกเซอร์MixerScreen(
                             }
                             Slider(
                                 value = master.balance,
-                                onValueChange = { b -> onUpdateมิกเซอร์ { it.copy(balance = b) } },
+                                onValueChange = { b -> onUpdateMaster { it.copy(balance = b) } },
                                 valueRange = -1f..1f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = SignalCyan,
@@ -183,10 +183,10 @@ fun มิกเซอร์MixerScreen(
             }
         }
 
-        // มิกเซอร์ อีควอไลเซอร์ Status Summary
+        // Master EQ Status Summary
         item {
             StudioModuleCard(
-                title = "มาสเตอร์ อีควอไลเซอร์ STATUS",
+                title = "สถานะ EQ หลัก",
                 subtitle = "ชุดพาราเมตริก 4 แบนด์ + กราฟิก 31 แบนด์",
                 accentColor = SignalCyan
             ) {
@@ -195,23 +195,23 @@ fun มิกเซอร์MixerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { onNavigate(MixerPage.PARAMETRIC_อีควอไลเซอร์) },
+                        onClick = { onNavigate(MixerPage.PARAMETRIC_EQ) },
                         border = BorderStroke(1.dp, StudioBorder),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "พารา อีควอไลเซอร์: ${if (uiState.parametricEq.bypassed) "ข้ามเอฟเฟกต์ED" else uiState.parametricEq.activePresetName}",
+                            text = "PEQ: ${if (uiState.parametricEq.bypassed) "BYPASSED" else uiState.parametricEq.activePresetName}",
                             fontSize = 11.sp,
                             color = if (uiState.parametricEq.bypassed) SignalAmber else SignalEmerald
                         )
                     }
                     OutlinedButton(
-                        onClick = { onNavigate(MixerPage.GRAPHIC_อีควอไลเซอร์) },
+                        onClick = { onNavigate(MixerPage.GRAPHIC_EQ) },
                         border = BorderStroke(1.dp, StudioBorder),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "กราฟิก อีควอไลเซอร์: ${if (uiState.graphicEq.bypassed) "ข้ามเอฟเฟกต์ED" else uiState.graphicEq.activePresetName}",
+                            text = "GEQ: ${if (uiState.graphicEq.bypassed) "BYPASSED" else uiState.graphicEq.activePresetName}",
                             fontSize = 11.sp,
                             color = if (uiState.graphicEq.bypassed) SignalAmber else SignalEmerald
                         )
@@ -220,16 +220,16 @@ fun มิกเซอร์MixerScreen(
             }
         }
 
-        // มิกเซอร์ Compressor
+        // Master Compressor
         item {
             val comp = master.compressor
             StudioModuleCard(
-                title = "มาสเตอร์ BUS COMPRESSOR",
+                title = "คอมเพรสเซอร์บัสหลัก",
                 subtitle = "ระบบไดนามิก VCA Glue",
                 accentColor = if (comp.enabled) SignalViolet else TextMuted,
                 headerAction = {
                     LedStatusPill(
-                        label = if (comp.enabled) "ON" else "ข้ามเอฟเฟกต์",
+                        label = if (comp.enabled) "ON" else "BYPASS",
                         ledColor = if (comp.enabled) SignalEmerald else SignalAmber,
                         onClick = { onUpdateCompressor { it.copy(enabled = !it.enabled) } },
                         modifier = Modifier.testTag("master_comp_toggle")
@@ -284,16 +284,16 @@ fun มิกเซอร์MixerScreen(
             }
         }
 
-        // มิกเซอร์ Brickwall Limiter
+        // Master Brickwall Limiter
         item {
             val lim = master.limiter
             StudioModuleCard(
-                title = "มาสเตอร์ BRICKWALL LIMITER",
+                title = "ลิมิเตอร์ Brickwall หลัก",
                 subtitle = "ระบบป้องกัน True Peak",
                 accentColor = if (lim.enabled) SignalCoral else TextMuted,
                 headerAction = {
                     LedStatusPill(
-                        label = if (lim.enabled) "เปิดใช้งาน" else "ข้ามเอฟเฟกต์",
+                        label = if (lim.enabled) "ACTIVE" else "BYPASS",
                         ledColor = if (lim.enabled) SignalCoral else SignalAmber,
                         onClick = { onUpdateLimiter { it.copy(enabled = !it.enabled) } },
                         modifier = Modifier.testTag("master_limiter_toggle")
@@ -332,7 +332,7 @@ fun มิกเซอร์MixerScreen(
         item {
             StudioModuleCard(
                 title = "เส้นทางและอุปกรณ์เสียงขาออก",
-                subtitle = "Assign มิกเซอร์ Bus & Hardware Output Endpoint",
+                subtitle = "กำหนด Master Bus และอุปกรณ์เอาต์พุต",
                 accentColor = SignalCyan
             ) {
                 Text("บัสเอาต์พุต", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
