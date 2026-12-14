@@ -22,8 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
-import androidx.compose.material.icons.filled.หยุดชั่วคราว
-import androidx.compose.material.icons.filled.เล่นArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.models.EngineConnectionState
-import com.example.audio.models.เพลงSourceMode
+import com.example.audio.models.PlayerSourceMode
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
 import com.example.ui.components.StudioModuleCard
@@ -71,9 +71,9 @@ fun DashboardScreen(
     uiState: MixerUiState,
     onNavigate: (MixerPage) -> Unit,
     onProbeEngine: () -> Unit,
-    onมิกเซอร์VolumeChange: (Float) -> Unit,
-    onToggleมิกเซอร์Mute: () -> Unit,
-    onToggleเล่นหยุดชั่วคราว: () -> Unit,
+    onMasterVolumeChange: (Float) -> Unit,
+    onToggleMasterMute: () -> Unit,
+    onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isConnected = uiState.engineStatus.connectionState == EngineConnectionState.CONNECTED
@@ -169,7 +169,7 @@ fun DashboardScreen(
                     ) {
                         TelemetryReadoutBox(
                             label = "การใช้ CPU",
-                            value = uiState.engineStatus.cpuโหลดPercent?.let {
+                            value = uiState.engineStatus.cpuLoadPercent?.let {
                                 String.format(java.util.Locale.US, "%.1f%%", it)
                             } ?: "-- %",
                             sub = if (isConnected) "DSP ทำงาน" else "ยังไม่เชื่อมต่อ",
@@ -196,7 +196,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Input / Output Meters & มิกเซอร์ Level
+            // Input / Output Meters & Master Level
             item {
                 if (isWide) {
                     Row(
@@ -205,14 +205,14 @@ fun DashboardScreen(
                     ) {
                         InputOutputMeterCard(
                             uiState = uiState,
-                            onOpenวิเคราะห์เสียง = { onNavigate(MixerPage.วิเคราะห์) },
+                            onOpenAnalyzer = { onNavigate(MixerPage.ANALYZER) },
                             modifier = Modifier.weight(1f)
                         )
-                        มิกเซอร์LevelQuickCard(
+                        MasterLevelQuickCard(
                             uiState = uiState,
-                            onมิกเซอร์VolumeChange = onมิกเซอร์VolumeChange,
-                            onToggleMute = onToggleมิกเซอร์Mute,
-                            onOpenมิกเซอร์ = { onNavigate(MixerPage.มาสเตอร์_MIXER) },
+                            onMasterVolumeChange = onMasterVolumeChange,
+                            onToggleMute = onToggleMasterMute,
+                            onOpenMaster = { onNavigate(MixerPage.MASTER_MIXER) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -220,19 +220,19 @@ fun DashboardScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         InputOutputMeterCard(
                             uiState = uiState,
-                            onOpenวิเคราะห์เสียง = { onNavigate(MixerPage.วิเคราะห์) }
+                            onOpenAnalyzer = { onNavigate(MixerPage.ANALYZER) }
                         )
-                        มิกเซอร์LevelQuickCard(
+                        MasterLevelQuickCard(
                             uiState = uiState,
-                            onมิกเซอร์VolumeChange = onมิกเซอร์VolumeChange,
-                            onToggleMute = onToggleมิกเซอร์Mute,
-                            onOpenมิกเซอร์ = { onNavigate(MixerPage.มาสเตอร์_MIXER) }
+                            onMasterVolumeChange = onMasterVolumeChange,
+                            onToggleMute = onToggleMasterMute,
+                            onOpenMaster = { onNavigate(MixerPage.MASTER_MIXER) }
                         )
                     }
                 }
             }
 
-            // Current Music & อีควอไลเซอร์ Status
+            // Current Music & EQ Status
             item {
                 if (isWide) {
                     Row(
@@ -241,14 +241,14 @@ fun DashboardScreen(
                     ) {
                         CurrentMusicCard(
                             uiState = uiState,
-                            onToggleเล่นหยุดชั่วคราว = onToggleเล่นหยุดชั่วคราว,
-                            onOpenเพลง = { onNavigate(MixerPage.MUSIC_เครื่องเล่น) },
+                            onTogglePlayPause = onTogglePlayPause,
+                            onOpenPlayer = { onNavigate(MixerPage.MUSIC_PLAYER) },
                             modifier = Modifier.weight(1f)
                         )
                         EqStatusCard(
                             uiState = uiState,
-                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_อีควอไลเซอร์) },
-                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_อีควอไลเซอร์) },
+                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_EQ) },
+                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_EQ) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -256,28 +256,28 @@ fun DashboardScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CurrentMusicCard(
                             uiState = uiState,
-                            onToggleเล่นหยุดชั่วคราว = onToggleเล่นหยุดชั่วคราว,
-                            onOpenเพลง = { onNavigate(MixerPage.MUSIC_เครื่องเล่น) }
+                            onTogglePlayPause = onTogglePlayPause,
+                            onOpenPlayer = { onNavigate(MixerPage.MUSIC_PLAYER) }
                         )
                         EqStatusCard(
                             uiState = uiState,
-                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_อีควอไลเซอร์) },
-                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_อีควอไลเซอร์) }
+                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_EQ) },
+                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_EQ) }
                         )
                     }
                 }
             }
 
-            // เอฟเฟกต์ Rack Status
+            // FX Rack Status
             item {
                 val activeFxCount = uiState.fxSlots.count { it.enabled }
                 StudioModuleCard(
-                    title = "เอฟเฟกต์ STATUS",
-                    subtitle = "$activeFxCount / ${uiState.fxSlots.size} ช่องที่เปิดใช้ • Insert / Send",
+                    title = "สถานะแร็กเอฟเฟกต์",
+                    subtitle = "$activeFxCount / ${uiState.fxSlots.size} Slots Enabled • Hybrid Insert / Send",
                     accentColor = SignalViolet,
                     headerAction = {
                         OutlinedButton(
-                            onClick = { onNavigate(MixerPage.เอฟเฟกต์_RACK) },
+                            onClick = { onNavigate(MixerPage.FX_RACK) },
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
@@ -292,7 +292,7 @@ fun DashboardScreen(
                     ) {
                         uiState.fxSlots.forEach { slot ->
                             Surface(
-                                onClick = { onNavigate(MixerPage.เอฟเฟกต์_RACK) },
+                                onClick = { onNavigate(MixerPage.FX_RACK) },
                                 color = if (slot.enabled) StudioChannelStrip else StudioInsetWell,
                                 border = BorderStroke(
                                     1.dp,
@@ -305,7 +305,7 @@ fun DashboardScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "เอฟเฟกต์${slot.slotIndex + 1}",
+                                        text = "FX${slot.slotIndex + 1}",
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -426,18 +426,18 @@ private fun TelemetryReadoutBox(
 @Composable
 private fun InputOutputMeterCard(
     uiState: MixerUiState,
-    onOpenวิเคราะห์เสียง: () -> Unit,
+    onOpenAnalyzer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.analyzerSnapshot
     StudioModuleCard(
         title = "มิเตอร์ระดับสัญญาณเข้า / ออก",
-        subtitle = if (snap.hasAudioSignal) "ข้อมูลสัญญาณเสียง" else "Standby — Engine ยังไม่เชื่อมต่อ",
+        subtitle = if (snap.hasAudioSignal) "ข้อมูลสัญญาณเสียง" else "รอเชื่อมต่อ — ยังไม่มีระบบประมวลผลเสียง",
         accentColor = SignalEmerald,
         modifier = modifier,
         headerAction = {
             OutlinedButton(
-                onClick = onOpenวิเคราะห์เสียง,
+                onClick = onOpenAnalyzer,
                 border = BorderStroke(1.dp, StudioBorder),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
@@ -456,17 +456,17 @@ private fun InputOutputMeterCard(
 }
 
 @Composable
-private fun มิกเซอร์LevelQuickCard(
+private fun MasterLevelQuickCard(
     uiState: MixerUiState,
-    onมิกเซอร์VolumeChange: (Float) -> Unit,
+    onMasterVolumeChange: (Float) -> Unit,
     onToggleMute: () -> Unit,
-    onOpenมิกเซอร์: () -> Unit,
+    onOpenMaster: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val master = uiState.masterMixer
     val dbText = if (master.muted) "ปิดเสียงD" else String.format(java.util.Locale.US, "%+.1f dB", master.masterVolumeDb)
     StudioModuleCard(
-        title = "มาสเตอร์ LEVEL",
+        title = "ระดับเสียงหลัก",
         subtitle = "${uiState.routing.outputBus.label} • ${uiState.routing.selectedOutputDeviceName}",
         accentColor = if (master.muted) SignalCoral else SignalCyan,
         modifier = modifier,
@@ -492,16 +492,16 @@ private fun มิกเซอร์LevelQuickCard(
                 color = if (master.muted) SignalCoral else SignalCyan
             )
             OutlinedButton(
-                onClick = onOpenมิกเซอร์,
+                onClick = onOpenMaster,
                 border = BorderStroke(1.dp, StudioBorder),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                Text("มิกเซอร์ Console", fontSize = 11.sp, color = TextPrimary)
+                Text("มิกเซอร์หลัก", fontSize = 11.sp, color = TextPrimary)
             }
         }
         Slider(
             value = master.masterVolumeDb,
-            onValueChange = onมิกเซอร์VolumeChange,
+            onValueChange = onMasterVolumeChange,
             valueRange = -60f..10f,
             colors = SliderDefaults.colors(
                 thumbColor = SignalCyan,
@@ -524,11 +524,11 @@ private fun มิกเซอร์LevelQuickCard(
 @Composable
 private fun CurrentMusicCard(
     uiState: MixerUiState,
-    onToggleเล่นหยุดชั่วคราว: () -> Unit,
-    onOpenเพลง: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val player = uiState.musicเพลง
+    val player = uiState.musicPlayer
     val track = player.currentTrack
     StudioModuleCard(
         title = "เพลงปัจจุบัน",
@@ -537,11 +537,11 @@ private fun CurrentMusicCard(
         modifier = modifier,
         headerAction = {
             OutlinedButton(
-                onClick = onOpenเพลง,
+                onClick = onOpenPlayer,
                 border = BorderStroke(1.dp, StudioBorder),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                Text("เพลง", fontSize = 11.sp, color = SignalCyan)
+                Text("เล่นer", fontSize = 11.sp, color = SignalCyan)
             }
         }
     ) {
@@ -553,8 +553,8 @@ private fun CurrentMusicCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
-                        player.playerSourceMode == เพลงSourceMode.YOUTUBE_EMBED &&
-                            !player.youtubeโหลดedVideoId.isNullOrBlank() ->
+                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
+                            !player.youtubeLoadedVideoId.isNullOrBlank() ->
                             "YouTube ID: ${player.youtubeโหลดedVideoId}"
                         track != null -> track.title
                         else -> "ยังไม่ได้เลือกเพลง"
@@ -566,10 +566,10 @@ private fun CurrentMusicCard(
                 )
                 Text(
                     text = when {
-                        player.playerSourceMode == เพลงSourceMode.YOUTUBE_EMBED ->
+                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED ->
                             "เครื่องเล่น YouTube อย่างเป็นทางการ (ยังไม่ผ่าน DSP ภายในแอป)"
                         track != null -> "${track.artist} • Queue: ${player.queue.size} track(s)"
-                        else -> "Open Music เพลง to add local audio files"
+                        else -> "เปิดเครื่องเล่นเพลงเพื่อเพิ่มไฟล์เสียงจากเครื่อง"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
@@ -579,10 +579,10 @@ private fun CurrentMusicCard(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
-                onClick = if (track == null && player.playerSourceMode == เพลงSourceMode.LOCAL_LIBRARY) {
-                    onOpenเพลง
+                onClick = if (track == null && player.playerSourceMode == PlayerSourceMode.LOCAL_LIBRARY) {
+                    onOpenPlayer
                 } else {
-                    onToggleเล่นหยุดชั่วคราว
+                    onTogglePlayPause
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SignalCyan.copy(alpha = 0.18f),
@@ -591,12 +591,12 @@ private fun CurrentMusicCard(
                 border = BorderStroke(1.dp, SignalCyan.copy(alpha = 0.6f))
             ) {
                 Icon(
-                    imageVector = if (player.isเล่นing) Icons.Default.หยุดชั่วคราว else Icons.Default.เล่นArrow,
-                    contentDescription = if (player.isเล่นing) "หยุดชั่วคราว" else "เล่น",
+                    imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (player.isPlaying) "หยุดชั่วคราว" else "เล่น",
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(if (track == null) "โหลด" else if (player.isเล่นing) "หยุดชั่วคราว" else "เล่น", fontSize = 12.sp)
+                Text(if (track == null) "โหลด" else if (player.isPlaying) "หยุดชั่วคราว" else "เล่น", fontSize = 12.sp)
             }
         }
     }
@@ -614,7 +614,7 @@ private fun EqStatusCard(
     val activePeqBands = peq.bands.count { it.enabled }
 
     StudioModuleCard(
-        title = "อีควอไลเซอร์ STATUS",
+        title = "สถานะอีควอไลเซอร์",
         subtitle = "พาราเมตริก 4 แบนด์ และกราฟิก 31 แบนด์",
         accentColor = SignalCyan,
         modifier = modifier
@@ -636,7 +636,7 @@ private fun EqStatusCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("พารา อีควอไลเซอร์ 4-BAND", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                        Text("พารา EQ 4 แบนด์", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                         Text(
                             text = if (peq.bypassed) "ข้ามเอฟเฟกต์" else "เปิดใช้งาน",
                             fontFamily = JetBrainsMonoFontFamily,
@@ -664,7 +664,7 @@ private fun EqStatusCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("กราฟิก อีควอไลเซอร์ 31-BAND", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                        Text("GEQ 31-BAND", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                         Text(
                             text = if (geq.bypassed) "ข้ามเอฟเฟกต์" else "เปิดใช้งาน",
                             fontFamily = JetBrainsMonoFontFamily,
