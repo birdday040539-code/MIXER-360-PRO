@@ -66,10 +66,10 @@ import kotlin.math.abs
 fun GraphicEqScreen(
     uiState: MixerUiState,
     onBandGainChange: (Int, Float) -> Unit,
-    onFlatten: () -> Unit,
-    onReset: () -> Unit,
+    onเสียงราบเรียบten: () -> Unit,
+    onรีเซ็ต: () -> Unit,
     onToggleBypass: () -> Unit,
-    onApplyPreset: (String) -> Unit,
+    onApplyพรีเซ็ต: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val geq = uiState.graphicEq
@@ -90,32 +90,32 @@ fun GraphicEqScreen(
         ) {
             // Header & Controls
             StudioModuleCard(
-                title = "04 GRAPHIC EQ (31-BAND ISO 1/3 OCT)",
-                subtitle = "Preset: ${geq.activePresetName} • Range ±15 dB • Double-tap fader to zero",
+                title = "04 GRAPHIC อีควอไลเซอร์ (31-BAND ISO 1/3 OCT)",
+                subtitle = "พรีเซ็ต: ${geq.activePresetName} • ช่วง ±15 dB • แตะเฟดเดอร์สองครั้งเพื่อตั้งศูนย์",
                 accentColor = if (geq.bypassed) SignalAmber else SignalCyan,
                 headerAction = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LedStatusPill(
-                            label = if (geq.bypassed) "BYPASSED" else "ACTIVE",
+                            label = if (geq.bypassed) "ข้ามเอฟเฟกต์ED" else "เปิดใช้งาน",
                             ledColor = if (geq.bypassed) SignalAmber else SignalEmerald,
                             onClick = onToggleBypass,
                             modifier = Modifier.testTag("geq_bypass_button")
                         )
                         OutlinedButton(
-                            onClick = onFlatten,
+                            onClick = onเสียงราบเรียบten,
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("geq_flat_button")
                         ) {
-                            Text("Flat", fontSize = 11.sp, color = TextPrimary)
+                            Text("เสียงราบเรียบ", fontSize = 11.sp, color = TextPrimary)
                         }
                         OutlinedButton(
-                            onClick = onReset,
+                            onClick = onรีเซ็ต,
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("geq_reset_button")
                         ) {
-                            Text("Reset", fontSize = 11.sp, color = TextPrimary)
+                            Text("รีเซ็ต", fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
