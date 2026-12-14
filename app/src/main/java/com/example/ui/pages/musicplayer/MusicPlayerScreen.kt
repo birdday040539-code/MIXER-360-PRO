@@ -31,20 +31,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ล้างคิว
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.หยุดชั่วคราว
+import androidx.compose.material.icons.filled.เล่นArrow
+import androidx.compose.material.icons.filled.เล่นlistAdd
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Skipถัดไป
+import androidx.compose.material.icons.filled.Skipก่อนหน้า
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -74,7 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.audio.models.AudioTrack
-import com.example.audio.models.PlayerSourceMode
+import com.example.audio.models.เพลงSourceMode
 import com.example.audio.models.RepeatMode
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
@@ -94,28 +94,28 @@ import com.example.ui.theme.TextSecondary
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MusicPlayerScreen(
+fun MusicเพลงScreen(
     uiState: MixerUiState,
-    onSourceModeChange: (PlayerSourceMode) -> Unit,
+    onSourceModeChange: (เพลงSourceMode) -> Unit,
     onAddLocalAudioUris: (List<Uri>) -> Unit,
-    onPlayTrackFromLibrary: (AudioTrack) -> Unit,
+    onเล่นTrackFromLibrary: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
-    onPlayQueueIndex: (Int) -> Unit,
+    onเล่นQueueIndex: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
-    onClearQueue: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onล้างคิวQueue: () -> Unit,
+    onToggleเล่นหยุดชั่วคราว: () -> Unit,
+    onก่อนหน้า: () -> Unit,
+    onถัดไป: () -> Unit,
     onSeekTo: (Long) -> Unit,
-    onCycleRepeat: () -> Unit,
+    onCycleเล่นซ้ำ: () -> Unit,
     onToggleShuffle: () -> Unit,
     onYoutubeInputChange: (String) -> Unit,
-    onLoadYoutubeVideo: (String) -> Unit,
+    onโหลดYoutubeVideo: (String) -> Unit,
     onSelectOutputDevice: (Int?) -> Unit,
     onRefreshDevices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val player = uiState.musicPlayer
+    val player = uiState.musicเพลง
     val context = LocalContext.current
     val audioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -138,12 +138,12 @@ fun MusicPlayerScreen(
         // Source Switcher & DSP Hook Status
         item {
             StudioModuleCard(
-                title = "02 MUSIC PLAYER",
-                subtitle = "Local Audio Library + Policy-Compliant YouTube Player",
+                title = "02 MUSIC เครื่องเล่น",
+                subtitle = "Local Audio Library + Policy-Compliant YouTube เพลง",
                 accentColor = SignalCyan,
                 headerAction = {
                     LedStatusPill(
-                        label = "DSP HOOK READY",
+                        label = "เตรียมจุดเชื่อมต่อ DSP",
                         ledColor = SignalAmber
                     )
                 }
@@ -152,7 +152,7 @@ fun MusicPlayerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PlayerSourceMode.entries.forEach { mode ->
+                    เพลงSourceMode.entries.forEach { mode ->
                         val selected = player.playerSourceMode == mode
                         Surface(
                             onClick = { onSourceModeChange(mode) },
@@ -179,7 +179,7 @@ fun MusicPlayerScreen(
             }
         }
 
-        if (player.playerSourceMode == PlayerSourceMode.LOCAL_LIBRARY) {
+        if (player.playerSourceMode == เพลงSourceMode.LOCAL_LIBRARY) {
             // Active Transport Deck
             item {
                 val track = player.currentTrack
@@ -191,12 +191,12 @@ fun MusicPlayerScreen(
                 } else 0f
 
                 StudioModuleCard(
-                    title = "LOCAL AUDIO TRANSPORT",
-                    subtitle = "Preview via Android MediaPlayer • DSP Pipeline binds in Build 002",
+                    title = "ควบคุมการเล่นไฟล์เสียงในเครื่อง",
+                    subtitle = "Preview via Android Mediaเพลง • DSP Pipeline binds in Build 002",
                     accentColor = SignalEmerald
                 ) {
                     Text(
-                        text = track?.title ?: "No Local Audio Track Selected",
+                        text = track?.title ?: "ยังไม่ได้เลือกเพลงจากเครื่อง",
                         style = MaterialTheme.typography.headlineSmall,
                         color = TextPrimary,
                         maxLines = 1,
@@ -204,7 +204,7 @@ fun MusicPlayerScreen(
                     )
                     Text(
                         text = track?.let { "${it.artist} • ${it.mimeType}" }
-                            ?: "Tap '+ Add Local Audio' below to select MP3, WAV, FLAC, or M4A files",
+                            ?: "แตะ '+ เพิ่มไฟล์เสียง' เพื่อเลือกไฟล์ MP3, WAV, FLAC หรือ M4A",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                         maxLines = 1,
@@ -271,25 +271,25 @@ fun MusicPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shuffle,
-                                contentDescription = "Toggle Shuffle",
+                                contentDescription = "สลับเพลงแบบสุ่ม",
                                 tint = if (player.shuffleEnabled) SignalCyan else TextMuted
                             )
                         }
                         IconButton(
-                            onClick = onPrevious,
+                            onClick = onก่อนหน้า,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("player_prev_btn")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "Previous",
+                                imageVector = Icons.Default.Skipก่อนหน้า,
+                                contentDescription = "ก่อนหน้า",
                                 tint = TextPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
                         Surface(
-                            onClick = onTogglePlayPause,
+                            onClick = onToggleเล่นหยุดชั่วคราว,
                             shape = CircleShape,
                             color = SignalCyan.copy(alpha = 0.2f),
                             border = BorderStroke(1.5.dp, SignalCyan),
@@ -299,22 +299,22 @@ fun MusicPlayerScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (player.isPlaying) "Pause" else "Play",
+                                    imageVector = if (player.isเล่นing) Icons.Default.หยุดชั่วคราว else Icons.Default.เล่นArrow,
+                                    contentDescription = if (player.isเล่นing) "หยุดชั่วคราว" else "เล่น",
                                     tint = SignalCyan,
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
                         }
                         IconButton(
-                            onClick = onNext,
+                            onClick = onถัดไป,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("player_next_btn")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next",
+                                imageVector = Icons.Default.Skipถัดไป,
+                                contentDescription = "ถัดไป",
                                 tint = TextPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -331,7 +331,7 @@ fun MusicPlayerScreen(
                                 } else {
                                     Icons.Default.Repeat
                                 },
-                                contentDescription = "Repeat: ${player.repeatMode.label}",
+                                contentDescription = "เล่นซ้ำ: ${player.repeatMode.label}",
                                 tint = if (player.repeatMode == RepeatMode.OFF) TextMuted else SignalCyan
                             )
                         }
@@ -342,8 +342,8 @@ fun MusicPlayerScreen(
             // Local Music Library
             item {
                 StudioModuleCard(
-                    title = "LOCAL MUSIC LIBRARY (${player.libraryTracks.size})",
-                    subtitle = "Storage Access Framework (Zero Broad Permissions)",
+                    title = "คลังเพลงในเครื่อง (${player.libraryTracks.size})",
+                    subtitle = "เลือกรายการผ่านระบบ Android โดยไม่ขอสิทธิ์เข้าถึงไฟล์ทั้งหมด",
                     accentColor = SignalCyan,
                     headerAction = {
                         Button(
@@ -358,7 +358,7 @@ fun MusicPlayerScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Audio", fontSize = 12.sp)
+                            Text("เพิ่มไฟล์เสียง", fontSize = 12.sp)
                         }
                     }
                 ) {
@@ -381,12 +381,12 @@ fun MusicPlayerScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "No local audio files loaded",
+                                    text = "ยังไม่มีไฟล์เสียง",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Tap 'Add Audio' to pick local WAV, FLAC, MP3, or AAC files from your device.",
+                                    text = "Tap 'เพิ่มไฟล์เสียง' to pick local WAV, FLAC, MP3, or AAC files from your device.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -401,7 +401,7 @@ fun MusicPlayerScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onPlayTrackFromLibrary(track) },
+                        .clickable { onเล่นTrackFromLibrary(track) },
                     color = if (isCurrent) StudioChannelStrip else StudioInsetWell,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, if (isCurrent) SignalCyan else StudioBorder)
@@ -438,8 +438,8 @@ fun MusicPlayerScreen(
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PlaylistAdd,
-                                contentDescription = "Add to Queue",
+                                imageVector = Icons.Default.เล่นlistAdd,
+                                contentDescription = "เพิ่มเข้าคิว",
                                 tint = TextSecondary
                             )
                         }
@@ -447,20 +447,20 @@ fun MusicPlayerScreen(
                 }
             }
 
-            // Playback Queue
+            // เล่นback Queue
             item {
                 StudioModuleCard(
-                    title = "PLAYBACK QUEUE (${player.queue.size})",
-                    subtitle = "Tap track to play immediately",
+                    title = "คิวเล่นเพลง (${player.queue.size})",
+                    subtitle = "แตะเพลงเพื่อเล่นทันที",
                     accentColor = SignalAmber,
                     headerAction = {
                         if (player.queue.isNotEmpty()) {
                             OutlinedButton(
-                                onClick = onClearQueue,
+                                onClick = onล้างคิวQueue,
                                 border = BorderStroke(1.dp, StudioBorder),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text("Clear", fontSize = 11.sp, color = TextSecondary)
+                                Text("ล้างคิว", fontSize = 11.sp, color = TextSecondary)
                             }
                         }
                     }
@@ -469,14 +469,14 @@ fun MusicPlayerScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.QueueMusic, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Queue is empty", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            Text("ยังไม่มีเพลงในคิว", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             player.queue.forEachIndexed { idx, track ->
                                 val active = idx == player.currentTrackIndex
                                 Surface(
-                                    onClick = { onPlayQueueIndex(idx) },
+                                    onClick = { onเล่นQueueIndex(idx) },
                                     color = if (active) SignalAmber.copy(alpha = 0.12f) else StudioInsetWell,
                                     shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, if (active) SignalAmber else StudioBorder)
@@ -507,8 +507,8 @@ fun MusicPlayerScreen(
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Clear,
-                                                contentDescription = "Remove from queue",
+                                                imageVector = Icons.Default.ล้างคิว,
+                                                contentDescription = "นำออกจากคิว",
                                                 tint = TextMuted,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -521,11 +521,11 @@ fun MusicPlayerScreen(
                 }
             }
         } else {
-            // Policy-Compliant YouTube Player Mode
+            // Policy-Compliant YouTube เพลง Mode
             item {
                 StudioModuleCard(
-                    title = "YOUTUBE PLAYER (POLICY COMPLIANT)",
-                    subtitle = "Official Embedded Player — No Stream Extraction",
+                    title = "YOUTUBE เครื่องเล่น (POLICY COMPLIANT)",
+                    subtitle = "Official Embedded เพลง — No Stream Extraction",
                     accentColor = SignalAmber
                 ) {
                     Surface(
@@ -540,13 +540,13 @@ fun MusicPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Info,
-                                contentDescription = "YouTube Policy Notice",
+                                contentDescription = "ข้อกำหนดการใช้งาน YouTube",
                                 tint = SignalAmber,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "In compliance with YouTube Terms of Service, MIXER 360 PRO never rips, downloads, or intercepts audio from YouTube. Playback occurs inside the official YouTube embed and does NOT route through internal app DSP.",
+                                text = "In compliance with YouTube Terms of Service, MIXER 360 PRO never rips, downloads, or intercepts audio from YouTube. เล่นback occurs inside the official YouTube embed and does NOT route through internal app DSP.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextPrimary
                             )
@@ -563,7 +563,7 @@ fun MusicPlayerScreen(
                         OutlinedTextField(
                             value = player.youtubeUrlOrId,
                             onValueChange = onYoutubeInputChange,
-                            label = { Text("YouTube URL or Video ID", fontSize = 12.sp) },
+                            label = { Text("ลิงก์ YouTube หรือรหัสวิดีโอ", fontSize = 12.sp) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = SignalAmber,
@@ -576,7 +576,7 @@ fun MusicPlayerScreen(
                                 .testTag("youtube_input_field")
                         )
                         Button(
-                            onClick = { onLoadYoutubeVideo(player.youtubeUrlOrId) },
+                            onClick = { onโหลดYoutubeVideo(player.youtubeUrlOrId) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SignalAmber.copy(alpha = 0.2f),
                                 contentColor = SignalAmber
@@ -586,12 +586,12 @@ fun MusicPlayerScreen(
                                 .height(52.dp)
                                 .testTag("youtube_load_button")
                         ) {
-                            Text("Load")
+                            Text("โหลด")
                         }
                     }
 
-                    if (!player.youtubeLoadedVideoId.isNullOrBlank()) {
-                        val videoId = player.youtubeLoadedVideoId
+                    if (!player.youtubeโหลดedVideoId.isNullOrBlank()) {
+                        val videoId = player.youtubeโหลดedVideoId
                         Spacer(modifier = Modifier.height(12.dp))
                         Box(
                             modifier = Modifier
@@ -605,7 +605,7 @@ fun MusicPlayerScreen(
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
-                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.mediaเล่นbackRequiresUserGesture = false
                                         webChromeClient = WebChromeClient()
                                         webViewClient = WebViewClient()
                                     }
@@ -633,7 +633,7 @@ fun MusicPlayerScreen(
                         ) {
                             Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp), tint = SignalAmber)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open in YouTube App / Browser", color = SignalAmber, fontSize = 12.sp)
+                            Text("เปิดในแอป YouTube / เบราว์เซอร์", color = SignalAmber, fontSize = 12.sp)
                         }
                     }
                 }
@@ -643,12 +643,12 @@ fun MusicPlayerScreen(
         // Output Device Selection
         item {
             StudioModuleCard(
-                title = "OUTPUT SELECTION & ROUTING",
-                subtitle = "Active Device: ${uiState.routing.selectedOutputDeviceName}",
+                title = "เลือกอุปกรณ์และเส้นทางเสียง",
+                subtitle = "อุปกรณ์ที่ใช้งาน: ${uiState.routing.selectedOutputDeviceName}",
                 accentColor = SignalCyan,
                 headerAction = {
                     IconButton(onClick = onRefreshDevices, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Audio Devices", tint = SignalCyan)
+                        Icon(Icons.Default.Refresh, contentDescription = "ค้นหาอุปกรณ์เสียงอีกครั้ง", tint = SignalCyan)
                     }
                 }
             ) {
@@ -669,7 +669,7 @@ fun MusicPlayerScreen(
                     Icon(Icons.Default.Headphones, contentDescription = null, tint = TextMuted, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Local Audio → C++/Oboe DSP Input Hook prepared for Build 002.",
+                        text = "เตรียมจุดเชื่อมต่อไฟล์เสียงในเครื่องกับ DSP C++/Oboe สำหรับรุ่น 002 แล้ว",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
