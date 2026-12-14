@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.models.AudioBackendTarget
 import com.example.audio.models.DspConfiguration
+import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.PipelineStage
 import com.example.audio.models.UiSettings
 import com.example.data.local.PresetEntity
@@ -329,8 +330,8 @@ fun PresetSettingsScreen(
         item {
             val dsp = uiState.dspConfig
             StudioModuleCard(
-                title = "AUDIO ENGINE SETTINGS (BUILD 002 TARGET)",
-                subtitle = "Persisted via DataStore • Passed to Oboe AudioEngineInterface",
+                title = "AUDIO ENGINE SETTINGS",
+                subtitle = "Persisted via DataStore • Active in Float32 DSP Engine & Oboe-Ready",
                 accentColor = SignalViolet
             ) {
                 Text("SAMPLE RATE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
@@ -440,19 +441,20 @@ fun PresetSettingsScreen(
 
         // About MIXER 360 PRO & DSP Pipeline Architecture
         item {
+            val isEngineReady = uiState.engineStatus.connectionState == EngineConnectionState.CONNECTED
             StudioModuleCard(
                 title = "ABOUT MIXER 360 PRO",
-                subtitle = "Build 001 — Professional Mobile Audio Studio UI Framework",
+                subtitle = "Mobile Digital Audio Studio • Kotlin Float32 DSP Engine",
                 accentColor = SignalEmerald,
                 headerAction = {
                     LedStatusPill(
                         label = uiState.engineStatus.connectionState.badgeText,
-                        ledColor = SignalAmber
+                        ledColor = if (isEngineReady) SignalEmerald else SignalAmber
                     )
                 }
             ) {
                 Text(
-                    text = "Build 001 establishes all 9 interactive console screens, mathematical EQ response visualization, 8-slot FX architecture, Room/DataStore persistence, and DSP-ready interfaces for Build 002 Native Kotlin + C++ / Oboe DSP integration.",
+                    text = "MIXER 360 PRO combines all 9 interactive console screens, real-time Kotlin Float32 AudioTrack DSP (4-Band PEQ + HPF/LPF, 31-Band GEQ, 8-Slot Insert/Send FX, Master Compressor/Limiter, Radix-2 FFT Analyzer, and Console Oscillator) with Room/DataStore persistence and an Oboe C++ JNI upgrade contract.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -489,7 +491,7 @@ fun PresetSettingsScreen(
                         }
                         if (idx < PipelineStage.entries.lastIndex) {
                             Icon(
-                                imageVector = Icons.Default.ArrowForward,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
                                 tint = SignalCyan,
                                 modifier = Modifier.size(14.dp)

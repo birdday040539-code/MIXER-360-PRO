@@ -4,8 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -341,11 +341,11 @@ private fun CompactLandscapeBandSlider(
                 }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
-                    detectDragGestures { change, dragAmount ->
+                    detectVerticalDragGestures { change, dragAmount ->
                         change.consume()
                         val usable = size.height.toFloat().coerceAtLeast(1f)
                         val curNorm = ((currentGain + 15f) / 30f).coerceIn(0f, 1f)
-                        val nextNorm = (curNorm - dragAmount.y / usable).coerceIn(0f, 1f)
+                        val nextNorm = (curNorm - dragAmount / usable).coerceIn(0f, 1f)
                         currentOnChange(-15f + nextNorm * 30f)
                     }
                 }

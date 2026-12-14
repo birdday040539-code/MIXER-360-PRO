@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,13 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SensorsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.models.AnalyzerConfig
+import com.example.audio.models.SignalGeneratorMode
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
@@ -61,6 +71,7 @@ fun AnalyzerScreen(
     uiState: MixerUiState,
     onUpdateConfig: (AnalyzerConfig) -> Unit,
     onResetClips: () -> Unit,
+    onSelectSignalGenerator: (SignalGeneratorMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.analyzerSnapshot
@@ -73,11 +84,11 @@ fun AnalyzerScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Signal Status Banner (Honest Build 001 Waiting State)
+        // Signal Status Banner + Built-in Console Oscillator
         item {
             StudioModuleCard(
                 title = "07 REAL-TIME AUDIO ANALYZER",
-                subtitle = "Spectrum • 31-Band RTA • Peak/RMS • Stereo & Phase Scope",
+                subtitle = "FFT Spectrum • 31-Band RTA • Peak/RMS • Stereo & Phase Scope",
                 accentColor = if (snap.hasAudioSignal) SignalEmerald else SignalAmber,
                 headerAction = {
                     LedStatusPill(
@@ -100,7 +111,7 @@ fun AnalyzerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.SensorsOff,
+                            imageVector = if (snap.hasAudioSignal) Icons.Default.GraphicEq else Icons.Default.SensorsOff,
                             contentDescription = "Audio input status",
                             tint = if (snap.hasAudioSignal) SignalEmerald else SignalAmber,
                             modifier = Modifier.size(22.dp)
@@ -115,17 +126,42 @@ fun AnalyzerScreen(
                                 color = if (snap.hasAudioSignal) SignalEmerald else SignalAmber
                             )
                             Text(
-                                text = "FFT ${cfg.fftSize} pts • Floor ${cfg.dbRangeFloor.toInt()} dBFS • No synthetic signal is fabricated when DSP Engine is disconnected.",
+                                text = "FFT ${cfg.fftSize} pts • Floor ${cfg.dbRangeFloor.toInt()} dBFS • Real-time post-DSP analysis.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "CONSOLE OSCILLATOR (REAL TEST SIGNAL THROUGH DSP)",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SignalGeneratorMode.entries.forEach { mode ->
+                        ConsoleToggleChip(
+                            label = mode.label,
+                            checked = uiState.signalGeneratorMode == mode,
+                            activeColor = if (mode == SignalGeneratorMode.OFF) SignalAmber else SignalEmerald,
+                            testTag = "osc_mode_${mode.name}",
+                            onClick = { onSelectSignalGenerator(mode) }
+                        )
+                    }
+                }
             }
         }
 
-        // Spectrum Analyzer & RTA Grid
+        // Spectrum Analyzer & 31-Band RTA
         item {
             StudioModuleCard(
                 title = "SPECTRUM ANALYZER & 1/3 OCTAVE RTA",
@@ -135,7 +171,7 @@ fun AnalyzerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
+                        .height(210.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(StudioInsetWell)
                         .border(1.dp, StudioBorder, RoundedCornerShape(8.dp))
@@ -143,36 +179,74 @@ fun AnalyzerScreen(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        // Frequency grid lines
                         for (i in 1..7) {
                             val x = w * i / 8f
                             drawLine(StudioBorder.copy(alpha = 0.4f), Offset(x, 0f), Offset(x, h), 1.dp.toPx())
                         }
-                        // dB horizontal grid lines
                         for (i in 1..4) {
                             val y = h * i / 5f
                             drawLine(StudioBorder.copy(alpha = 0.4f), Offset(0f, y), Offset(w, y), 1.dp.toPx())
                         }
 
-                        // RTA 31-band baseline or active bars
+                        // 31-Band RTA bars
                         if (cfg.showRtaOverlay) {
                             val barSlotW = w / 31f
                             snap.rtaBandsDb.take(31).forEachIndexed { idx, db ->
                                 val norm = ((db - cfg.dbRangeFloor) / (0f - cfg.dbRangeFloor)).coerceIn(0f, 1f)
                                 val barH = (norm * h).coerceAtLeast(2.dp.toPx())
+                                val barColor = when {
+                                    !snap.hasAudioSignal -> StudioBorder
+                                    norm > 0.85f -> SignalCoral.copy(alpha = 0.65f)
+                                    norm > 0.65f -> SignalAmber.copy(alpha = 0.55f)
+                                    else -> SignalCyan.copy(alpha = 0.42f)
+                                }
                                 drawRoundRect(
-                                    color = if (snap.hasAudioSignal) SignalCyan.copy(alpha = 0.6f) else StudioBorder,
+                                    color = barColor,
                                     topLeft = Offset(idx * barSlotW + 1.5.dp.toPx(), h - barH),
                                     size = Size((barSlotW - 3.dp.toPx()).coerceAtLeast(2f), barH),
                                     cornerRadius = CornerRadius(1.dp.toPx())
                                 )
                             }
                         }
+
+                        // Real-time FFT Spectrum curve
+                        if (snap.hasAudioSignal && snap.spectrumDb.size >= 2) {
+                            val curvePath = Path()
+                            val fillPath = Path()
+                            val n = snap.spectrumDb.size
+                            snap.spectrumDb.forEachIndexed { idx, db ->
+                                val x = (idx.toFloat() / (n - 1)) * w
+                                val norm = ((db - cfg.dbRangeFloor) / (0f - cfg.dbRangeFloor)).coerceIn(0f, 1f)
+                                val y = h - norm * h
+                                if (idx == 0) {
+                                    curvePath.moveTo(x, y)
+                                    fillPath.moveTo(x, h)
+                                    fillPath.lineTo(x, y)
+                                } else {
+                                    curvePath.lineTo(x, y)
+                                    fillPath.lineTo(x, y)
+                                }
+                            }
+                            fillPath.lineTo(w, h)
+                            fillPath.close()
+
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(SignalEmerald.copy(alpha = 0.25f), Color.Transparent)
+                                )
+                            )
+                            drawPath(
+                                path = curvePath,
+                                color = SignalEmerald,
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
                     }
 
                     if (!snap.hasAudioSignal) {
                         Text(
-                            text = "WAITING FOR AUDIO INPUT\nConnect C++ / Oboe DSP Pipeline (Build 002)",
+                            text = "WAITING FOR AUDIO INPUT\nPlay Local Audio or Turn On Oscillator",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = TextMuted,
@@ -231,7 +305,6 @@ fun AnalyzerScreen(
                 subtitle = "Correlation (-1 Out of Phase ... +1 Mono) & Lissajous Scope",
                 accentColor = SignalCyan
             ) {
-                // Stereo correlation bar
                 Surface(
                     color = StudioInsetWell,
                     shape = RoundedCornerShape(8.dp),
@@ -251,36 +324,53 @@ fun AnalyzerScreen(
                                 } ?: "CORR: --",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
-                                color = TextSecondary
+                                color = if (snap.hasAudioSignal) SignalCyan else TextSecondary
                             )
                             Text("+1", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalEmerald)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(StudioBorder.copy(alpha = 0.4f))
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(2.dp)
-                                    .height(10.dp)
+                                    .height(12.dp)
                                     .align(Alignment.Center)
                                     .background(TextMuted)
                             )
+                            val corr = snap.stereoCorrelation
+                            if (corr != null) {
+                                val norm = ((corr + 1f) / 2f).coerceIn(0f, 1f)
+                                val dotColor = when {
+                                    corr < 0f -> SignalCoral
+                                    corr < 0.3f -> SignalAmber
+                                    else -> SignalEmerald
+                                }
+                                val travel = (maxWidth - 12.dp).coerceAtLeast(0.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = travel * norm)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Phase Scope Reticle
+                // Phase Scope Reticle + Live Lissajous points
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .height(165.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(StudioInsetWell)
                         .border(1.dp, StudioBorder, RoundedCornerShape(8.dp))
@@ -294,13 +384,27 @@ fun AnalyzerScreen(
                         drawLine(StudioBorder.copy(alpha = 0.6f), Offset(cx, cy - r), Offset(cx, cy + r), 1.dp.toPx())
                         drawLine(StudioBorder.copy(alpha = 0.35f), Offset(cx - r * 0.7f, cy - r * 0.7f), Offset(cx + r * 0.7f, cy + r * 0.7f), 1.dp.toPx())
                         drawLine(StudioBorder.copy(alpha = 0.35f), Offset(cx - r * 0.7f, cy + r * 0.7f), Offset(cx + r * 0.7f, cy - r * 0.7f), 1.dp.toPx())
+
+                        if (snap.hasAudioSignal && snap.phasePoints.isNotEmpty()) {
+                            snap.phasePoints.forEach { (side, mid) ->
+                                val px = cx + side * r
+                                val py = cy - mid * r
+                                drawCircle(
+                                    color = SignalCyan.copy(alpha = 0.85f),
+                                    radius = 2.2.dp.toPx(),
+                                    center = Offset(px, py)
+                                )
+                            }
+                        }
                     }
                     Text(
-                        text = if (snap.hasAudioSignal) "L / R PHASE" else "PHASE SCOPE STANDBY",
+                        text = if (snap.hasAudioSignal) "LIVE L / R PHASE SCOPE" else "PHASE SCOPE STANDBY",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
-                        color = TextMuted,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp)
+                        color = if (snap.hasAudioSignal) SignalCyan else TextMuted,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(6.dp)
                     )
                 }
             }

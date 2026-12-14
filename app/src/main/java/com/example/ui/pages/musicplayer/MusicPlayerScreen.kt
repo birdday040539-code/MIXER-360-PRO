@@ -192,7 +192,7 @@ fun MusicPlayerScreen(
 
                 StudioModuleCard(
                     title = "LOCAL AUDIO TRANSPORT",
-                    subtitle = "Preview via Android MediaPlayer • DSP Pipeline binds in Build 002",
+                    subtitle = "MediaCodec PCM → Real-Time 10-Stage Float32 DSP Pipeline",
                     accentColor = SignalEmerald
                 ) {
                     Text(
@@ -611,9 +611,28 @@ fun MusicPlayerScreen(
                                     }
                                 },
                                 update = { webView ->
-                                    val embedUrl = "https://www.youtube.com/embed/$videoId?playsinline=1"
-                                    if (webView.url != embedUrl) {
-                                        webView.loadUrl(embedUrl)
+                                    if (webView.tag != videoId) {
+                                        webView.tag = videoId
+                                        val html = """
+                                            <!DOCTYPE html>
+                                            <html>
+                                            <body style="margin:0;padding:0;background:#070A0F;overflow:hidden;">
+                                            <iframe width="100%" height="100%"
+                                              style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;"
+                                              src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
+                                              allow="autoplay; encrypted-media; picture-in-picture"
+                                              allowfullscreen>
+                                            </iframe>
+                                            </body>
+                                            </html>
+                                        """.trimIndent()
+                                        webView.loadDataWithBaseURL(
+                                            "https://www.youtube.com",
+                                            html,
+                                            "text/html",
+                                            "utf-8",
+                                            null
+                                        )
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize()
@@ -669,7 +688,7 @@ fun MusicPlayerScreen(
                     Icon(Icons.Default.Headphones, contentDescription = null, tint = TextMuted, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Local Audio → C++/Oboe DSP Input Hook prepared for Build 002.",
+                        text = "Local Audio routes directly into AudioTrack preferred device & 10-stage DSP pipeline.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )

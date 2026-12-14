@@ -4,18 +4,17 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.engine.AndroidAudioDspEngine
 import com.example.audio.engine.EqMath
 import com.example.audio.engine.FxLibrary
-import com.example.audio.engine.StandbyAudioEngine
 import com.example.audio.models.AnalyzerConfig
-import com.example.audio.models.AudioBackendTarget
 import com.example.audio.models.AudioRouting
 import com.example.audio.models.AudioTrack
 import com.example.audio.models.ConsoleSnapshotPayload
 import com.example.audio.models.DspConfiguration
+import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.EqBandId
 import com.example.audio.models.FxRoutingMode
-import com.example.audio.models.FxSlotParameters
 import com.example.audio.models.FxType
 import com.example.audio.models.GraphicEqParameters
 import com.example.audio.models.MasterCompressorParams
@@ -25,6 +24,7 @@ import com.example.audio.models.OutputBus
 import com.example.audio.models.ParametricEqParameters
 import com.example.audio.models.PlayerSourceMode
 import com.example.audio.models.RepeatMode
+import com.example.audio.models.SignalGeneratorMode
 import com.example.audio.models.UiSettings
 import com.example.data.local.MixerDatabase
 import com.example.data.local.PresetEntity
@@ -46,9 +46,11 @@ import kotlinx.coroutines.launch
 
 class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val audioEngine = StandbyAudioEngine()
     private val deviceRepository = AudioDeviceRepository(application)
-    private val localPlayerController = LocalAudioPlayerController(application)
+    private val audioEngine = AndroidAudioDspEngine(application) { id ->
+        deviceRepository.findAudioDeviceInfo(id)
+    }
+    private val localMetadataHelper = LocalAudioPlayerController(application)
     private val database = MixerDatabase.getInstance(application)
     private val dataStore = SettingsDataStore(application)
     private val repository = MixerRepository(database.mixerDao(), dataStore)
@@ -128,7 +130,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             val savedUris = repository.loadSavedTrackUris()
             if (savedUris.isNotEmpty()) {
                 val tracks = savedUris.mapNotNull { uriStr ->
-                    localPlayerController.resolveAudioTrack(Uri.parse(uriStr))
+                    localMetadataHelper.resolveAudioTrack(Uri.parse(uriStr))
                 }
                 if (tracks.isNotEmpty()) {
                     _uiState.update {
@@ -163,10 +165,31 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(availableOutputDevices = devices) }
     }
 
-    fun attemptEngineProbe() {
+    fun toggleEngineConnection() {
         viewModelScope.launch {
-            audioEngine.initializeEngine(_uiState.value.dspConfig)
-            showMessage("Audio Engine: NOT CONNECTED (Native C++ / Oboe DSP binds in Build 002)")
+            val isConnected = _uiState.value.engineStatus.connectionState == EngineConnectionState.CONNECTED
+            if (isConnected) {
+                stopProgressTicker()
+                _uiState.update {
+                    it.copy(
+                        signalGeneratorMode = SignalGeneratorMode.OFF,
+                        musicPlayer = it.musicPlayer.copy(isPlaying = false)
+                    )
+                }
+                audioEngine.shutdownEngine()
+                showMessage("Audio DSP Engine disconnected")
+            } else {
+                audioEngine.initializeEngine(_uiState.value.dspConfig)
+                showMessage("Audio DSP Engine connected & armed")
+            }
+        }
+    }
+
+    fun setSignalGeneratorMode(mode: SignalGeneratorMode) {
+        _uiState.update { it.copy(signalGeneratorMode = mode) }
+        audioEngine.setSignalGeneratorMode(mode)
+        if (mode != SignalGeneratorMode.OFF) {
+            showMessage("Oscillator active: ${mode.label} → 10-Stage DSP")
         }
     }
 
@@ -174,7 +197,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPlayerSourceMode(mode: PlayerSourceMode) {
         if (mode == PlayerSourceMode.YOUTUBE_EMBED && _uiState.value.musicPlayer.isPlaying) {
-            localPlayerController.pause()
+            audioEngine.pauseFilePlayback()
             stopProgressTicker()
         }
         _uiState.update {
@@ -190,7 +213,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     fun addLocalAudioUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val resolved = uris.mapNotNull { localPlayerController.resolveAudioTrack(it) }
+            val resolved = uris.mapNotNull { localMetadataHelper.resolveAudioTrack(it) }
             if (resolved.isEmpty()) {
                 showMessage("Could not read selected audio file(s).")
                 return@launch
@@ -253,7 +276,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         val updatedQueue = state.queue.toMutableList().apply { removeAt(index) }
         val wasPlayingCurrent = index == state.currentTrackIndex
         if (wasPlayingCurrent) {
-            localPlayerController.releasePlayer()
+            audioEngine.stopFilePlayback()
             stopProgressTicker()
         }
         val nextIndex = when {
@@ -276,7 +299,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearQueue() {
-        localPlayerController.releasePlayer()
+        audioEngine.stopFilePlayback()
         stopProgressTicker()
         _uiState.update {
             it.copy(
@@ -312,25 +335,28 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        localPlayerController.prepareAndPlay(
+        audioEngine.prepareAndPlayTrack(
             track = track,
-            onPreparedDuration = { dur ->
+            onDurationResolved = { dur ->
                 _uiState.update {
                     it.copy(musicPlayer = it.musicPlayer.copy(durationMs = dur, isPlaying = true))
                 }
                 startProgressTicker()
             },
-            onCompletion = {
-                handleTrackCompletion()
+            onCompleted = {
+                viewModelScope.launch { handleTrackCompletion() }
             },
             onError = { err ->
-                stopProgressTicker()
-                _uiState.update {
-                    it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = false))
+                viewModelScope.launch {
+                    stopProgressTicker()
+                    _uiState.update {
+                        it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = false))
+                    }
+                    showMessage("Audio decode/playback error: $err")
                 }
-                showMessage("Audio file playback error: $err")
             }
         )
+        startProgressTicker()
     }
 
     private fun handleTrackCompletion() {
@@ -350,15 +376,15 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         }
         val track = state.currentTrack
         if (track == null) {
-            showMessage("Load a local audio file first in Page 02: Music Player")
+            showMessage("Load a local audio file in Page 02 or use Console Oscillator")
             return
         }
         if (state.isPlaying) {
-            localPlayerController.pause()
+            audioEngine.pauseFilePlayback()
             stopProgressTicker()
             _uiState.update { it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = false)) }
         } else {
-            if (localPlayerController.hasActiveTrack(track.uriString) && localPlayerController.play()) {
+            if (audioEngine.hasActiveTrack(track.uriString) && audioEngine.resumeFilePlayback()) {
                 _uiState.update { it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = true)) }
                 startProgressTicker()
             } else {
@@ -380,7 +406,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             } else if (state.repeatMode == RepeatMode.ALL) {
                 0
             } else {
-                localPlayerController.pause()
+                audioEngine.stopFilePlayback()
                 stopProgressTicker()
                 _uiState.update {
                     it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = false, positionMs = 0L))
@@ -409,7 +435,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun seekTo(positionMs: Long) {
-        localPlayerController.seekTo(positionMs)
+        audioEngine.seekTo(positionMs)
         _uiState.update {
             it.copy(musicPlayer = it.musicPlayer.copy(positionMs = positionMs))
         }
@@ -445,7 +471,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (_uiState.value.musicPlayer.isPlaying) {
-            localPlayerController.pause()
+            audioEngine.pauseFilePlayback()
             stopProgressTicker()
         }
         _uiState.update {
@@ -462,23 +488,17 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun extractYoutubeVideoId(input: String): String? {
         val trimmed = input.trim()
         if (trimmed.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) return trimmed
-        val patterns = listOf(
-            Regex("(?:v=|/embed/|youtu\\.be/|/shorts/)([a-zA-Z0-9_-]{11})")
-        )
-        for (regex in patterns) {
-            val match = regex.find(trimmed)
-            if (match != null) return match.groupValues[1]
-        }
-        return null
+        val regex = Regex("(?:v=|/embed/|youtu\\.be/|/shorts/)([a-zA-Z0-9_-]{11})")
+        return regex.find(trimmed)?.groupValues?.get(1)
     }
 
     private fun startProgressTicker() {
         progressTickerJob?.cancel()
         progressTickerJob = viewModelScope.launch {
             while (isActive) {
-                delay(250L)
-                if (localPlayerController.isCurrentlyPlaying()) {
-                    val pos = localPlayerController.getCurrentPositionMs()
+                delay(200L)
+                if (_uiState.value.musicPlayer.isPlaying) {
+                    val pos = audioEngine.getCurrentPositionMs()
                     _uiState.update {
                         it.copy(musicPlayer = it.musicPlayer.copy(positionMs = pos))
                     }
@@ -732,7 +752,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun updateFxSlot(slotIndex: Int, transform: (FxSlotParameters) -> FxSlotParameters) {
+    private fun updateFxSlot(slotIndex: Int, transform: (com.example.audio.models.FxSlotParameters) -> com.example.audio.models.FxSlotParameters) {
         val slots = _uiState.value.fxSlots
         if (slotIndex !in slots.indices) return
         val updatedSlot = transform(slots[slotIndex])
@@ -790,6 +810,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(routing = updated) }
             audioEngine.applyAudioRouting(updated)
             scheduleConsolePersist()
+            showMessage("Output routed to: ${descriptor.name}")
         }
     }
 
@@ -903,13 +924,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun applySnapshotToState(payload: ConsoleSnapshotPayload, persist: Boolean) {
+        val slots = payload.fxSlots.ifEmpty { FxLibrary.createDefault8Slots() }
         _uiState.update {
             it.copy(
                 dspConfig = payload.dspConfig,
                 routing = payload.routing,
                 parametricEq = payload.parametricEq,
                 graphicEq = payload.graphicEq,
-                fxSlots = payload.fxSlots.ifEmpty { FxLibrary.createDefault8Slots() },
+                fxSlots = slots,
                 masterMixer = payload.masterMixer
             )
         }
@@ -917,7 +939,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.applyAudioRouting(payload.routing)
         audioEngine.applyParametricEq(payload.parametricEq)
         audioEngine.applyGraphicEq(payload.graphicEq)
-        payload.fxSlots.forEach { audioEngine.applyFxSlot(it) }
+        audioEngine.applyAllFxSlots(slots)
         audioEngine.applyMasterMixer(payload.masterMixer)
         if (persist) {
             repository.saveDspConfiguration(payload.dspConfig)
@@ -936,6 +958,6 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopProgressTicker()
-        localPlayerController.releasePlayer()
+        audioEngine.release()
     }
 }

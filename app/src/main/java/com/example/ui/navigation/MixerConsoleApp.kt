@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -185,7 +187,7 @@ fun MixerConsoleApp(
                             uiState = uiState,
                             compact = true,
                             onSelectPage = viewModel::navigateTo,
-                            onProbeEngine = viewModel::attemptEngineProbe
+                            onProbeEngine = viewModel::toggleEngineConnection
                         )
                     },
                     bottomBar = {
@@ -217,7 +219,7 @@ fun MixerConsoleApp(
                         uiState = uiState,
                         compact = false,
                         onSelectPage = viewModel::navigateTo,
-                        onProbeEngine = viewModel::attemptEngineProbe
+                        onProbeEngine = viewModel::toggleEngineConnection
                     )
                 },
                 bottomBar = {
@@ -349,14 +351,17 @@ private fun StudioConsoleTopBar(
 
             Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
 
-            // 9-Page Studio Module Switcher Strip (1-tap access to every page)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            // 9-Page Studio Module Switcher Strip with automatic active-tab scrolling
+            val stripState = rememberLazyListState()
+            LaunchedEffect(uiState.currentPage) {
+                stripState.animateScrollToItem(uiState.currentPage.ordinal)
+            }
+            LazyRow(
+                state = stripState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MixerPage.entries.forEach { page ->
+                items(MixerPage.entries, key = { it.routeId }) { page ->
                     val selected = page == uiState.currentPage
                     Surface(
                         onClick = { onSelectPage(page) },
@@ -402,7 +407,8 @@ private fun MixerPageContent(
             MixerPage.DASHBOARD -> DashboardScreen(
                 uiState = uiState,
                 onNavigate = viewModel::navigateTo,
-                onProbeEngine = viewModel::attemptEngineProbe,
+                onProbeEngine = viewModel::toggleEngineConnection,
+                onSelectSignalGenerator = viewModel::setSignalGeneratorMode,
                 onMasterVolumeChange = { vol -> viewModel.updateMasterMixer { it.copy(masterVolumeDb = vol) } },
                 onToggleMasterMute = { viewModel.updateMasterMixer { it.copy(muted = !it.muted) } },
                 onTogglePlayPause = viewModel::togglePlayPause
@@ -460,9 +466,10 @@ private fun MixerPageContent(
                 onSelectSlot = viewModel::selectFxEditorSlot,
                 onChangeFxType = viewModel::changeFxSlotType,
                 onToggleEnabled = viewModel::toggleFxSlotEnabled,
+                onToggleRoutingMode = viewModel::toggleFxSlotRoutingMode,
                 onUpdateParam = viewModel::updateFxParameter,
-                onUpdateLevels = { idx, inp, out, wet, mix ->
-                    viewModel.updateFxSlotLevels(idx, inp, out, wet, null, null, mix)
+                onUpdateLevels = { idx, inp, out, wet, mix, snd, ret ->
+                    viewModel.updateFxSlotLevels(idx, inp, out, wet, snd, ret, mix)
                 },
                 onSwitchBank = viewModel::switchFxCompareBank,
                 onCopyActiveBank = viewModel::copyActiveBankToOther,
@@ -472,7 +479,8 @@ private fun MixerPageContent(
             MixerPage.ANALYZER -> AnalyzerScreen(
                 uiState = uiState,
                 onUpdateConfig = viewModel::updateAnalyzerConfig,
-                onResetClips = viewModel::resetAnalyzerClips
+                onResetClips = viewModel::resetAnalyzerClips,
+                onSelectSignalGenerator = viewModel::setSignalGeneratorMode
             )
             MixerPage.MASTER_MIXER -> MasterMixerScreen(
                 uiState = uiState,

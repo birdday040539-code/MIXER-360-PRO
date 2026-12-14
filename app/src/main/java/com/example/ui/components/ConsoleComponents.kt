@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -412,11 +413,11 @@ fun VerticalStudioFader(
                 }
                 .pointerInput(enabled, valueRange) {
                     if (!enabled) return@pointerInput
-                    detectDragGestures { change, dragAmount ->
+                    detectVerticalDragGestures { change, dragAmount ->
                         change.consume()
                         val usableH = (size.height - 28.dp.toPx()).coerceAtLeast(1f)
                         val curNorm = ((currentVal - valueRange.start) / span).coerceIn(0f, 1f)
-                        val nextNorm = (curNorm - (dragAmount.y / usableH)).coerceIn(0f, 1f)
+                        val nextNorm = (curNorm - (dragAmount / usableH)).coerceIn(0f, 1f)
                         currentOnChange(valueRange.start + nextNorm * span)
                     }
                 }

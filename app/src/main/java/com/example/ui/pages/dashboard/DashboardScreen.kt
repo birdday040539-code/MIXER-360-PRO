@@ -45,8 +45,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.PlayerSourceMode
+import com.example.audio.models.SignalGeneratorMode
+import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
 import com.example.ui.components.StudioModuleCard
@@ -71,6 +75,7 @@ fun DashboardScreen(
     uiState: MixerUiState,
     onNavigate: (MixerPage) -> Unit,
     onProbeEngine: () -> Unit,
+    onSelectSignalGenerator: (SignalGeneratorMode) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onToggleMasterMute: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -150,13 +155,39 @@ fun DashboardScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Check Engine",
+                                    contentDescription = "Toggle Engine",
                                     modifier = Modifier.size(16.dp),
                                     tint = SignalCyan
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Check", fontSize = 11.sp, color = SignalCyan)
+                                Text(if (isConnected) "Standby" else "Connect", fontSize = 11.sp, color = SignalCyan)
                             }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Built-in Console Oscillator / Test Signal
+                    Text(
+                        text = "CONSOLE OSCILLATOR (REAL DSP TEST AUDIO)",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SignalGeneratorMode.entries.forEach { mode ->
+                            ConsoleToggleChip(
+                                label = mode.label,
+                                checked = uiState.signalGeneratorMode == mode,
+                                activeColor = if (mode == SignalGeneratorMode.OFF) SignalAmber else SignalEmerald,
+                                onClick = { onSelectSignalGenerator(mode) }
+                            )
                         }
                     }
 

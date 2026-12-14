@@ -47,6 +47,12 @@ class AudioDeviceRepository(context: Context) : AudioDeviceInterface {
         return all.firstOrNull { it.id == deviceId } ?: all.first()
     }
 
+    fun findAudioDeviceInfo(deviceId: Int?): AudioDeviceInfo? {
+        if (deviceId == null || deviceId < 0) return null
+        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.id == deviceId }
+    }
+
     private fun mapDeviceType(type: Int): String = when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Device Speaker"
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"

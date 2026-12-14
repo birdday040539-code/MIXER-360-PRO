@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.engine.FxLibrary
+import com.example.audio.models.FxRoutingMode
 import com.example.audio.models.FxType
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
@@ -58,8 +59,9 @@ fun FxEditorScreen(
     onSelectSlot: (Int) -> Unit,
     onChangeFxType: (Int, FxType) -> Unit,
     onToggleEnabled: (Int) -> Unit,
+    onToggleRoutingMode: (Int) -> Unit,
     onUpdateParam: (Int, String, Float) -> Unit,
-    onUpdateLevels: (Int, Float?, Float?, Float?, Float?) -> Unit,
+    onUpdateLevels: (Int, Float?, Float?, Float?, Float?, Float?, Float?) -> Unit,
     onSwitchBank: (Int, String) -> Unit,
     onCopyActiveBank: (Int) -> Unit,
     onApplyPreset: (Int, String) -> Unit,
@@ -162,17 +164,23 @@ fun FxEditorScreen(
                         onClick = { onSwitchBank(slotIdx, "B") }
                     )
                 }
-                OutlinedButton(
-                    onClick = { onCopyActiveBank(slotIdx) },
-                    border = BorderStroke(1.dp, StudioBorder),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (slot.activeBank == "A") "Copy A → B" else "Copy B → A",
-                        fontSize = 11.sp,
-                        color = TextSecondary
+                    ConsoleToggleChip(
+                        label = slot.routingMode.label,
+                        checked = slot.routingMode == FxRoutingMode.SEND_RETURN,
+                        activeColor = SignalViolet,
+                        onClick = { onToggleRoutingMode(slotIdx) }
                     )
-                }
+                    OutlinedButton(
+                        onClick = { onCopyActiveBank(slotIdx) },
+                        border = BorderStroke(1.dp, StudioBorder),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (slot.activeBank == "A") "Copy A → B" else "Copy B → A",
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -286,10 +294,10 @@ fun FxEditorScreen(
             }
         }
 
-        // Master I/O, Wet/Dry, Mix Stage
+        // Master I/O, Wet/Dry, Mix, Send/Return Stage
         StudioModuleCard(
             title = "INPUT / OUTPUT & WET / DRY MIX",
-            subtitle = "Slot Gain Staging & Parallel Mix",
+            subtitle = "Slot Gain Staging & ${slot.routingMode.label} Mix",
             accentColor = SignalEmerald
         ) {
             EditorLevelSlider(
@@ -297,29 +305,45 @@ fun FxEditorScreen(
                 valueText = "${slot.wetDryPercent.toInt()}%",
                 value = slot.wetDryPercent,
                 range = 0f..100f,
-                onValueChange = { onUpdateLevels(slotIdx, null, null, it, null) }
+                onValueChange = { onUpdateLevels(slotIdx, null, null, it, null, null, null) }
             )
             EditorLevelSlider(
                 label = "MIX LEVEL",
                 valueText = "${slot.mixPercent.toInt()}%",
                 value = slot.mixPercent,
                 range = 0f..100f,
-                onValueChange = { onUpdateLevels(slotIdx, null, null, null, it) }
+                onValueChange = { onUpdateLevels(slotIdx, null, null, null, it, null, null) }
             )
             EditorLevelSlider(
                 label = "INPUT GAIN",
                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.inputLevelDb),
                 value = slot.inputLevelDb,
                 range = -24f..12f,
-                onValueChange = { onUpdateLevels(slotIdx, it, null, null, null) }
+                onValueChange = { onUpdateLevels(slotIdx, it, null, null, null, null, null) }
             )
             EditorLevelSlider(
                 label = "OUTPUT GAIN",
                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.outputLevelDb),
                 value = slot.outputLevelDb,
                 range = -24f..12f,
-                onValueChange = { onUpdateLevels(slotIdx, null, it, null, null) }
+                onValueChange = { onUpdateLevels(slotIdx, null, it, null, null, null, null) }
             )
+            if (slot.routingMode == FxRoutingMode.SEND_RETURN) {
+                EditorLevelSlider(
+                    label = "SEND LEVEL",
+                    valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.sendLevelDb),
+                    value = slot.sendLevelDb,
+                    range = -60f..6f,
+                    onValueChange = { onUpdateLevels(slotIdx, null, null, null, null, it, null) }
+                )
+                EditorLevelSlider(
+                    label = "RETURN LEVEL",
+                    valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.returnLevelDb),
+                    value = slot.returnLevelDb,
+                    range = -60f..6f,
+                    onValueChange = { onUpdateLevels(slotIdx, null, null, null, null, null, it) }
+                )
+            }
         }
     }
 }

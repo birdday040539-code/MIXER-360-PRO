@@ -12,6 +12,7 @@ import com.example.audio.models.GraphicEqParameters
 import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.MusicPlayerState
 import com.example.audio.models.ParametricEqParameters
+import com.example.audio.models.SignalGeneratorMode
 import com.example.audio.models.UiSettings
 import com.example.data.local.PresetEntity
 import com.example.data.local.SceneEntity
@@ -21,6 +22,7 @@ data class MixerUiState(
     val currentPage: MixerPage = MixerPage.DASHBOARD,
     val selectedParametricBandIndex: Int = 0,
     val selectedFxSlotIndex: Int = 0,
+    val signalGeneratorMode: SignalGeneratorMode = SignalGeneratorMode.OFF,
     val engineStatus: AudioEngineStatus = AudioEngineStatus(),
     val dspConfig: DspConfiguration = DspConfiguration(),
     val routing: AudioRouting = AudioRouting(),

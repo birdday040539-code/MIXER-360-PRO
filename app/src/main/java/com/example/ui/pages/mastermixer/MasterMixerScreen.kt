@@ -161,10 +161,23 @@ fun MasterMixerScreen(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("STEREO BALANCE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
-                                Text(balText, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalCyan)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(balText, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalCyan)
+                                    if (kotlin.math.abs(master.balance) >= 0.03f) {
+                                        OutlinedButton(
+                                            onClick = { onUpdateMaster { it.copy(balance = 0f) } },
+                                            border = BorderStroke(1.dp, StudioBorder),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(24.dp)
+                                        ) {
+                                            Text("C", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalAmber)
+                                        }
+                                    }
+                                }
                             }
                             Slider(
                                 value = master.balance,

@@ -34,6 +34,14 @@ enum class OutputBus(val label: String) {
     SUB_OUT("Subwoofer Out")
 }
 
+enum class SignalGeneratorMode(val label: String) {
+    OFF("Off"),
+    SINE_440("440 Hz"),
+    SINE_1K("1 kHz"),
+    PINK_NOISE("Pink Noise"),
+    CHORD_PAD("Studio Pad")
+}
+
 @JsonClass(generateAdapter = true)
 data class AudioEngineStatus(
     val connectionState: EngineConnectionState = EngineConnectionState.NOT_CONNECTED,
