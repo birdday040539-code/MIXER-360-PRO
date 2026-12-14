@@ -71,6 +71,7 @@ fun DashboardScreen(
     uiState: MixerUiState,
     onNavigate: (MixerPage) -> Unit,
     onProbeEngine: () -> Unit,
+    onProbeGlobalEffect: () -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onToggleMasterMute: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -162,6 +163,19 @@ fun DashboardScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    OutlinedButton(
+                        onClick = onProbeGlobalEffect,
+                        modifier = Modifier.fillMaxWidth().testTag("probe_global_audio_effect_button"),
+                        border = BorderStroke(1.dp, SignalViolet),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("ทดสอบปรับเสียงจากแอปภายนอก", fontSize = 12.sp, color = SignalViolet)
+                    }
+                    Text(
+                        text = uiState.globalAudioEffectStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                     // CPU / Latency / Target DSP telemetry
                     Row(
                         modifier = Modifier.fillMaxWidth(),
