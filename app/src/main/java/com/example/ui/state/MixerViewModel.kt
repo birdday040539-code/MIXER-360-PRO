@@ -13,6 +13,7 @@ import com.example.audio.models.AudioRouting
 import com.example.audio.models.AudioTrack
 import com.example.audio.models.ConsoleSnapshotPayload
 import com.example.audio.models.DspConfiguration
+import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.EqBandId
 import com.example.audio.models.FxRoutingMode
 import com.example.audio.models.FxSlotParameters
@@ -164,10 +165,16 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun attemptEngineProbe() {
-        viewModelScope.launch {
-            audioEngine.initializeEngine(_uiState.value.dspConfig)
-            showMessage("Audio Engine: NOT CONNECTED (Native C++ / Oboe DSP binds in Build 002)")
+        val connected = localPlayerController.isDspConnected()
+        _uiState.update { state ->
+            state.copy(engineStatus = state.engineStatus.copy(
+                connectionState = if (connected) EngineConnectionState.CONNECTED else EngineConnectionState.NOT_CONNECTED,
+                backendName = "Android platform Equalizer (local playback only)",
+                statusMessage = if (connected) "CONNECTED — Equalizer attached to active local audio session"
+                    else "WAITING — Play a local audio track to attach the playback Equalizer"
+            ))
         }
+        showMessage(if (connected) "Local playback DSP is connected" else "Load and play a local audio track to connect DSP")
     }
 
     // --- PAGE 02: MUSIC PLAYER ---
@@ -312,6 +319,8 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        localPlayerController.applyParametricEq(_uiState.value.parametricEq)
+        localPlayerController.applyGraphicEq(_uiState.value.graphicEq)
         localPlayerController.prepareAndPlay(
             track = track,
             onPreparedDuration = { dur ->
@@ -326,9 +335,25 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             onError = { err ->
                 stopProgressTicker()
                 _uiState.update {
-                    it.copy(musicPlayer = it.musicPlayer.copy(isPlaying = false))
+                    it.copy(
+                        musicPlayer = it.musicPlayer.copy(isPlaying = false),
+                        engineStatus = it.engineStatus.copy(
+                            connectionState = EngineConnectionState.ERROR,
+                            statusMessage = "Playback error — DSP session unavailable"
+                        )
+                    )
                 }
                 showMessage("Audio file playback error: $err")
+            },
+            onAudioEffectState = { connected, detail ->
+                _uiState.update { state ->
+                    state.copy(engineStatus = state.engineStatus.copy(
+                        connectionState = if (connected) EngineConnectionState.CONNECTED else EngineConnectionState.ERROR,
+                        backendName = "Android platform Equalizer (local playback only)",
+                        statusMessage = detail
+                    ))
+                }
+                showMessage(if (connected) "Audio DSP connected to local playback" else "Audio playback works, but device Equalizer is unavailable: $detail")
             }
         )
     }
@@ -553,6 +578,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateParametricEqState(params: ParametricEqParameters) {
         _uiState.update { it.copy(parametricEq = params) }
+        localPlayerController.applyParametricEq(params)
         viewModelScope.launch { audioEngine.applyParametricEq(params) }
         scheduleConsolePersist()
     }
@@ -599,6 +625,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateGraphicEqState(params: GraphicEqParameters) {
         _uiState.update { it.copy(graphicEq = params) }
+        localPlayerController.applyGraphicEq(params)
         viewModelScope.launch { audioEngine.applyGraphicEq(params) }
         scheduleConsolePersist()
     }
