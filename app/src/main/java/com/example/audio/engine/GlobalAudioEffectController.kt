@@ -173,14 +173,10 @@ class AndroidComprehensiveAudioEffectHandle(
 ) : SessionAudioEffectHandle {
 
     private val hardwareEq: Equalizer? = runCatching { Equalizer(priority, sessionId) }.getOrNull()
-    private val bassBoost: BassBoost? = runCatching { BassBoost(priority, sessionId) }.getOrNull()
-    private val virtualizer: Virtualizer? = runCatching { Virtualizer(priority, sessionId) }.getOrNull()
-    private val loudness: LoudnessEnhancer? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-        runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
-    } else null
-    private val dynamics: DynamicsProcessing? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        runCatching { createDynamicsProcessingSafely(priority, sessionId) }.getOrNull()
-    } else null
+    private val bassBoost: BassBoost? = null
+    private val virtualizer: Virtualizer? = null
+    private val loudness: LoudnessEnhancer? = null
+    private val dynamics: DynamicsProcessing? = null
 
     override val backendLabel: String
         get() = buildString {
@@ -196,50 +192,15 @@ class AndroidComprehensiveAudioEffectHandle(
     override val bandCount: Int
         get() = hardwareEq?.numberOfBands?.toInt() ?: 5
 
-    override fun hasControl(): Boolean {
-        val eqControl = hardwareEq?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val bbControl = bassBoost?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val virtControl = virtualizer?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val loudControl = loudness?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val dynControl = dynamics?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        return eqControl || bbControl || virtControl || loudControl || dynControl
-    }
+    override fun hasControl(): Boolean =
+        hardwareEq?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
 
-    override fun getEnabled(): Boolean {
-        val eqEn = hardwareEq?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val bbEn = bassBoost?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val virtEn = virtualizer?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val loudEn = loudness?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val dynEn = dynamics?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        return eqEn || bbEn || virtEn || loudEn || dynEn
-    }
+    override fun getEnabled(): Boolean =
+        hardwareEq?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
 
     override fun setEnabled(enabled: Boolean): Int {
-        var successCount = 0
-        var lastCode = AudioEffect.ERROR
-
-        hardwareEq?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        bassBoost?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        virtualizer?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        loudness?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        dynamics?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-
-        return if (successCount > 0) AudioEffect.SUCCESS else lastCode
+        val eq = hardwareEq ?: return AudioEffect.ERROR
+        return runCatching { eq.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
     }
 
     override fun applyConsoleState(
@@ -493,32 +454,10 @@ class GlobalAudioEffectController(
         sharedInstance = this
     }
 
-    fun onAudioSessionOpened(sessionId: Int) {
-        synchronized(lock) {
-            if (sessionId <= 0 || sessionId in extraSessionHandles) return
-            val extraHandle = runCatching {
-                AndroidComprehensiveAudioEffectHandle(sessionId = sessionId, priority = 1000)
-            }.getOrNull() ?: return
+    // Session 0 is the single external-effects path; avoid per-player effects stacking.
+    fun onAudioSessionOpened(sessionId: Int) = Unit
 
-            if (requestedEnabled) {
-                extraHandle.setEnabled(true)
-                if (extraHandle.hasControl()) {
-                    extraHandle.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
-                }
-            }
-            extraSessionHandles[sessionId] = extraHandle
-            handle?.let { refreshSnapshotLocked(it, null) }
-        }
-    }
-
-    fun onAudioSessionClosed(sessionId: Int) {
-        synchronized(lock) {
-            extraSessionHandles.remove(sessionId)?.let {
-                runCatching { it.release() }
-            }
-            handle?.let { refreshSnapshotLocked(it, null) }
-        }
-    }
+    fun onAudioSessionClosed(sessionId: Int) = Unit
 
     fun setGlobalEqEnabled(
         enabled: Boolean,
