@@ -403,6 +403,7 @@ private fun MixerPageContent(
                 uiState = uiState,
                 onNavigate = viewModel::navigateTo,
                 onProbeEngine = viewModel::attemptEngineProbe,
+                onProbeGlobalEffect = viewModel::attemptGlobalAudioEffect,
                 onMasterVolumeChange = { vol -> viewModel.updateMasterMixer { it.copy(masterVolumeDb = vol) } },
                 onToggleMasterMute = { viewModel.updateMasterMixer { it.copy(muted = !it.muted) } },
                 onTogglePlayPause = viewModel::togglePlayPause
