@@ -83,8 +83,8 @@ fun ParametricEqScreen(
     onUpdateHpf: (Boolean?, Float?) -> Unit,
     onUpdateLpf: (Boolean?, Float?) -> Unit,
     onToggleBypass: () -> Unit,
-    onReset: () -> Unit,
-    onApplyPreset: (String) -> Unit,
+    onรีเซ็ต: () -> Unit,
+    onApplyพรีเซ็ต: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val peq = uiState.parametricEq
@@ -108,24 +108,24 @@ fun ParametricEqScreen(
         ) {
             // Top Header & Presets
             StudioModuleCard(
-                title = "03 PARAMETRIC EQ (4-BAND + HPF/LPF)",
-                subtitle = "Preset: ${peq.activePresetName} • Touch Graph to Adjust",
+                title = "03 PARAMETRIC อีควอไลเซอร์ (4-BAND + HPF/LPF)",
+                subtitle = "พรีเซ็ต: ${peq.activePresetName} • แตะกราฟเพื่อปรับค่า",
                 accentColor = if (peq.bypassed) SignalAmber else SignalCyan,
                 headerAction = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LedStatusPill(
-                            label = if (peq.bypassed) "BYPASSED" else "ACTIVE",
+                            label = if (peq.bypassed) "ข้ามเอฟเฟกต์ED" else "เปิดใช้งาน",
                             ledColor = if (peq.bypassed) SignalAmber else SignalEmerald,
                             onClick = onToggleBypass,
                             modifier = Modifier.testTag("peq_bypass_button")
                         )
                         OutlinedButton(
-                            onClick = onReset,
+                            onClick = onรีเซ็ต,
                             border = BorderStroke(1.dp, StudioBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("peq_reset_button")
                         ) {
-                            Text("Reset", fontSize = 11.sp, color = TextPrimary)
+                            Text("รีเซ็ต", fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
@@ -216,8 +216,8 @@ private fun ParametricEqGraphCard(
     var draggingIndex by remember { mutableIntStateOf(-1) }
 
     StudioModuleCard(
-        title = "FREQUENCY RESPONSE CURVE",
-        subtitle = "20 Hz – 20 kHz • ±18 dB • Drag nodes on graph",
+        title = "FRอีควอไลเซอร์UENCY RESPONSE CURVE",
+        subtitle = "20 Hz – 20 kHz • ±18 dB • ลากจุดบนกราฟเพื่อปรับ",
         accentColor = SignalCyan,
         modifier = modifier
     ) {
@@ -249,7 +249,7 @@ private fun ParametricEqGraphCard(
                             if (nearest >= 0) currentOnSelect(nearest)
                         },
                         onDragEnd = { draggingIndex = -1 },
-                        onDragCancel = { draggingIndex = -1 },
+                        onDragยกเลิก = { draggingIndex = -1 },
                         onDrag = { change, _ ->
                             change.consume()
                             val idx = draggingIndex
@@ -437,7 +437,7 @@ private fun ParametricEqControlsCard(
     ) {
         // 4-Band Selector + Selected Band Controls
         StudioModuleCard(
-            title = "BAND CONTROLS • ${selectedBand.id.displayName}",
+            title = "ควบคุมแบนด์ • ${selectedBand.id.displayName}",
             subtitle = "${EqMath.formatFreq(selectedBand.frequencyHz)} Hz • ${EqMath.formatGain(selectedBand.gainDb)} • Q ${String.format(java.util.Locale.US, "%.2f", selectedBand.q)}",
             accentColor = activeColor,
             headerAction = {
@@ -451,7 +451,7 @@ private fun ParametricEqControlsCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Switch(
                         checked = selectedBand.enabled,
-                        onCheckedChange = { enabled ->
+                        onตรวจสอบedChange = { enabled ->
                             onUpdateBand(selectedBand.id, null, null, null, enabled)
                         },
                         colors = SwitchDefaults.colors(
@@ -520,7 +520,7 @@ private fun ParametricEqControlsCard(
             ) {
                 val normFreq = EqMath.freqToNormalizedX(selectedBand.frequencyHz)
                 StudioRotaryKnob(
-                    label = "FREQ",
+                    label = "FRอีควอไลเซอร์",
                     value = normFreq,
                     valueRange = 0f..1f,
                     defaultValue = EqMath.freqToNormalizedX(selectedBand.id.defaultFreqHz),
@@ -533,7 +533,7 @@ private fun ParametricEqControlsCard(
                     testTag = "peq_knob_freq"
                 )
                 StudioRotaryKnob(
-                    label = "GAIN",
+                    label = "เกน",
                     value = selectedBand.gainDb,
                     valueRange = -18f..18f,
                     defaultValue = 0f,
@@ -546,7 +546,7 @@ private fun ParametricEqControlsCard(
                     testTag = "peq_knob_gain"
                 )
                 StudioRotaryKnob(
-                    label = "Q WIDTH",
+                    label = "ความกว้าง Q",
                     value = selectedBand.q,
                     valueRange = 0.3f..16f,
                     defaultValue = 1.0f,
@@ -564,7 +564,7 @@ private fun ParametricEqControlsCard(
 
             // Fine Sliders for mobile precision
             Text(
-                text = "Fine Gain (${EqMath.formatGain(selectedBand.gainDb)})",
+                text = "ปรับเกนละเอียด (${EqMath.formatGain(selectedBand.gainDb)})",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = TextSecondary
@@ -585,8 +585,8 @@ private fun ParametricEqControlsCard(
 
         // HPF & LPF Pass Filters
         StudioModuleCard(
-            title = "HIGH-PASS & LOW-PASS FILTERS",
-            subtitle = "12 dB/oct Butterworth Slope",
+            title = "ฟิลเตอร์ High-Pass และ Low-Pass",
+            subtitle = "ความชัน Butterworth 12 dB/oct",
             accentColor = SignalBlue
         ) {
             Row(
