@@ -375,6 +375,38 @@ class AudioEngineStabilityTest {
     }
 
     @Test
+    fun globalAudioEffectController_restoresSessionZeroCompatibilityFallback() {
+        val fallback = FakeSessionAudioEffect(controlGranted = true)
+        val factory = object : SessionAudioEffectFactory {
+            override fun createSessionZeroEffect(): SessionAudioEffectHandle = fallback
+            override fun createSessionEffect(sessionId: Int): SessionAudioEffectHandle {
+                check(sessionId > 0)
+                return FakeSessionAudioEffect(controlGranted = true)
+            }
+        }
+        val controller = GlobalAudioEffectController(factory)
+
+        controller.setGlobalEqEnabled(
+            enabled = true,
+            master = MasterMixerParameters(masterVolumeDb = -4f)
+        )
+
+        assertEquals(GlobalEqState.CONTROL_ACTIVE, controller.snapshot.value.state)
+        assertTrue(controller.snapshot.value.hasControl)
+        assertEquals(1, controller.snapshot.value.activeSessionCount)
+        assertEquals(1, fallback.syncCalls)
+        assertEquals(-4f, fallback.lastMasterVolDb, 0.01f)
+
+        controller.syncConsoleState(master = MasterMixerParameters(masterVolumeDb = -9f))
+        assertEquals(2, fallback.syncCalls)
+        assertEquals(-9f, fallback.lastMasterVolDb, 0.01f)
+
+        controller.setGlobalEqEnabled(false)
+        assertTrue(fallback.released)
+        assertEquals(GlobalEqState.OFF, controller.snapshot.value.state)
+    }
+
+    @Test
     fun globalAudioEffectController_syncConsoleStateAppliesMasterGainDynamicsInputGainAndEq() {
         val effect = FakeSessionAudioEffect(controlGranted = false)
         val controller = GlobalAudioEffectController(sessionFactory(effect))
