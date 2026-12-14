@@ -360,21 +360,6 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
             if (master.compressor.enabled) {
                 applyMasterCompressor(master.compressor, left, right, frames, sr)
             }
-            if (master.limiter.enabled) {
-                val ceiling = dbToLinear(master.limiter.ceilingDb).coerceIn(0.05f, 1f)
-                val relCoeff = exp(-1.0 / (master.limiter.releaseMs.coerceAtLeast(5f) * 0.001 * sr)).toFloat()
-                for (i in 0 until frames) {
-                    val peak = max(abs(left[i]), abs(right[i]))
-                    val targetGain = if (peak > ceiling) ceiling / peak else 1f
-                    masterLimGain = if (targetGain < masterLimGain) {
-                        targetGain
-                    } else {
-                        masterLimGain * relCoeff + targetGain * (1f - relCoeff)
-                    }
-                    left[i] = (left[i] * masterLimGain).coerceIn(-ceiling, ceiling)
-                    right[i] = (right[i] * masterLimGain).coerceIn(-ceiling, ceiling)
-                }
-            }
         }
 
         // Stage 8: Main Mixer (Volume, Dim, Mute, Balance, L/R Separation & Stereo Width)
@@ -430,6 +415,21 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                     left[i] = filtered
                     right[i] = filtered
                 }
+            }
+        }
+
+        // Final output limiter runs after master fader, balance, width and loudness
+        // so the configured ceiling remains an actual output ceiling.
+        if (!master.masterBypass && master.limiter.enabled) {
+            val ceiling = dbToLinear(master.limiter.ceilingDb).coerceIn(0.05f, 1f)
+            val relCoeff = exp(-1.0 / (master.limiter.releaseMs.coerceAtLeast(5f) * 0.001 * sr)).toFloat()
+            for (i in 0 until frames) {
+                val peak = max(abs(left[i]), abs(right[i]))
+                val targetGain = if (peak > ceiling) ceiling / peak else 1f
+                masterLimGain = if (targetGain < masterLimGain) targetGain
+                    else masterLimGain * relCoeff + targetGain * (1f - relCoeff)
+                left[i] = (left[i] * masterLimGain).coerceIn(-ceiling, ceiling)
+                right[i] = (right[i] * masterLimGain).coerceIn(-ceiling, ceiling)
             }
         }
     }
