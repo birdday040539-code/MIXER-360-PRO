@@ -251,9 +251,9 @@ private fun ParametricEqGraphCard(
                         onDragEnd = { draggingIndex = -1 },
                         onDragCancel = { draggingIndex = -1 },
                         onDrag = { change, _ ->
-                            change.consume()
                             val idx = draggingIndex
                             if (idx in currentPeq.bands.indices) {
+                                change.consume()
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val h = size.height.toFloat().coerceAtLeast(1f)
                                 val normX = (change.position.x / w).coerceIn(0f, 1f)

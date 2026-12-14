@@ -187,40 +187,45 @@ fun GraphicEqScreen(
                     }
                 } else {
                     // Portrait Mode: Fixed dB scale + smooth scrollable bank of touch-friendly studio faders
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(10.dp)
                     ) {
-                        DbScaleColumn(modifier = Modifier.width(36.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        val adaptiveFaderHeight = (maxHeight - 54.dp).coerceIn(110.dp, 220.dp)
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            geq.bandGainsDb.forEachIndexed { idx, gain ->
-                                val bandColor = when {
-                                    abs(gain) < 0.1f -> SignalCyan
-                                    gain > 0f -> SignalEmerald
-                                    else -> SignalAmber
+                            DbScaleColumn(modifier = Modifier.width(36.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                geq.bandGainsDb.forEachIndexed { idx, gain ->
+                                    val bandColor = when {
+                                        abs(gain) < 0.1f -> SignalCyan
+                                        gain > 0f -> SignalEmerald
+                                        else -> SignalAmber
+                                    }
+                                    VerticalStudioFader(
+                                        label = labels[idx],
+                                        value = gain,
+                                        valueRange = -15f..15f,
+                                        defaultValue = 0f,
+                                        valueText = String.format(java.util.Locale.US, "%+.1f", gain),
+                                        onValueChange = { onBandGainChange(idx, it) },
+                                        faderHeight = adaptiveFaderHeight,
+                                        accentColor = bandColor,
+                                        enabled = !geq.bypassed,
+                                        testTag = "geq_band_$idx"
+                                    )
                                 }
-                                VerticalStudioFader(
-                                    label = labels[idx],
-                                    value = gain,
-                                    valueRange = -15f..15f,
-                                    defaultValue = 0f,
-                                    valueText = String.format(java.util.Locale.US, "%+.1f", gain),
-                                    onValueChange = { onBandGainChange(idx, it) },
-                                    faderHeight = 220.dp,
-                                    accentColor = bandColor,
-                                    enabled = !geq.bypassed,
-                                    testTag = "geq_band_$idx"
-                                )
                             }
                         }
                     }

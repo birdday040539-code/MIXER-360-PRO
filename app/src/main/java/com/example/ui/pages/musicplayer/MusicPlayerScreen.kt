@@ -3,7 +3,9 @@ package com.example.ui.pages.musicplayer
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -347,7 +349,11 @@ fun MusicPlayerScreen(
                     accentColor = SignalCyan,
                     headerAction = {
                         Button(
-                            onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                            onClick = {
+                                audioPickerLauncher.launch(
+                                    arrayOf("audio/*", "application/ogg", "application/x-flac")
+                                )
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SignalCyan.copy(alpha = 0.18f),
                                 contentColor = SignalCyan
@@ -603,11 +609,30 @@ fun MusicPlayerScreen(
                             AndroidView(
                                 factory = { ctx ->
                                     WebView(ctx).apply {
+                                        CookieManager.getInstance().setAcceptCookie(true)
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.useWideViewPort = true
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
                                         settings.mediaPlaybackRequiresUserGesture = false
                                         webChromeClient = WebChromeClient()
-                                        webViewClient = WebViewClient()
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean {
+                                                val url = request?.url?.toString() ?: return false
+                                                val isEmbed = url.contains("youtube.com/embed/") ||
+                                                    url.contains("youtube-nocookie.com/embed/")
+                                                if (isEmbed) return false
+                                                runCatching {
+                                                    val extIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                                    ctx.startActivity(extIntent)
+                                                }
+                                                return true
+                                            }
+                                        }
                                     }
                                 },
                                 update = { webView ->
@@ -616,10 +641,14 @@ fun MusicPlayerScreen(
                                         val html = """
                                             <!DOCTYPE html>
                                             <html>
+                                            <head>
+                                              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+                                            </head>
                                             <body style="margin:0;padding:0;background:#070A0F;overflow:hidden;">
                                             <iframe width="100%" height="100%"
                                               style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;"
-                                              src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
+                                              src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=https://www.youtube.com"
+                                              referrerpolicy="strict-origin-when-cross-origin"
                                               allow="autoplay; encrypted-media; picture-in-picture"
                                               allowfullscreen>
                                             </iframe>
@@ -641,11 +670,13 @@ fun MusicPlayerScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://www.youtube.com/watch?v=$videoId")
-                                )
-                                context.startActivity(intent)
+                                runCatching {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://www.youtube.com/watch?v=$videoId")
+                                    )
+                                    context.startActivity(intent)
+                                }
                             },
                             border = BorderStroke(1.dp, StudioBorder),
                             modifier = Modifier.fillMaxWidth()

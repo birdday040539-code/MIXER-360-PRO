@@ -43,6 +43,8 @@ import kotlin.random.Random
  */
 interface AudioOutputSink {
     val actualBufferSizeFrames: Int
+    val actualSampleRateHz: Int get() = 48000
+    val outputEncodingLabel: String get() = "Float32"
     fun setPreferredDevice(device: AudioDeviceInfo?)
     fun play()
     fun writeFloat(buffer: FloatArray, offset: Int, count: Int): Int
@@ -53,48 +55,103 @@ fun interface AudioOutputSinkFactory {
     fun create(sampleRateHz: Int, minBlockFrames: Int, preferredDevice: AudioDeviceInfo?): AudioOutputSink
 }
 
+internal fun convertFloatToPcm16(
+    src: FloatArray,
+    srcOffset: Int,
+    dst: ShortArray,
+    count: Int
+) {
+    for (i in 0 until count) {
+        val sample = src[srcOffset + i].coerceIn(-1f, 1f)
+        val scaled = (sample * 32767f).toInt().coerceIn(-32768, 32767)
+        dst[i] = scaled.toShort()
+    }
+}
+
 private class AndroidAudioTrackSink(
-    sampleRateHz: Int,
+    requestedSampleRateHz: Int,
     minBlockFrames: Int,
     preferredDevice: AudioDeviceInfo?
 ) : AudioOutputSink {
     private val track: AudioTrack
+    private val usePcm16: Boolean
+    private var pcm16Scratch = ShortArray(minBlockFrames * 2)
     override val actualBufferSizeFrames: Int
+    override val actualSampleRateHz: Int
+    override val outputEncodingLabel: String
 
     init {
-        val minBufBytes = AudioTrack.getMinBufferSize(
-            sampleRateHz,
-            AudioFormat.CHANNEL_OUT_STEREO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        ).coerceAtLeast(minBlockFrames * 8)
-        val trackBufBytes = maxOf(minBufBytes, minBlockFrames * 4 * 2 * 4)
-
-        val built = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setSampleRate(sampleRateHz)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build()
-            )
-            .setBufferSizeInBytes(trackBufBytes)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
-        if (built.state != AudioTrack.STATE_INITIALIZED) {
-            runCatching { built.release() }
-            throw IllegalStateException("AudioTrack failed to initialize (state=${built.state})")
+        val candidates = buildList {
+            add(requestedSampleRateHz to AudioFormat.ENCODING_PCM_FLOAT)
+            add(requestedSampleRateHz to AudioFormat.ENCODING_PCM_16BIT)
+            if (requestedSampleRateHz != 48000) add(48000 to AudioFormat.ENCODING_PCM_16BIT)
+            if (requestedSampleRateHz != 44100) add(44100 to AudioFormat.ENCODING_PCM_16BIT)
         }
+
+        var selectedTrack: AudioTrack? = null
+        var selectedSr = requestedSampleRateHz
+        var selectedPcm16 = false
+        var lastFailure: Throwable? = null
+
+        for ((sr, encoding) in candidates) {
+            val isPcm16 = encoding == AudioFormat.ENCODING_PCM_16BIT
+            val bytesPerFrame = if (isPcm16) 4 else 8
+            val minBuf = AudioTrack.getMinBufferSize(
+                sr,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                encoding
+            )
+            if (minBuf <= 0) {
+                lastFailure = IllegalStateException("Unsupported AudioTrack format ($sr Hz, enc=$encoding, minBuf=$minBuf)")
+                continue
+            }
+            val desiredBuf = minBlockFrames * 4 * bytesPerFrame
+            val rawBuf = maxOf(minBuf, desiredBuf)
+            val alignedBuf = ((rawBuf + bytesPerFrame - 1) / bytesPerFrame) * bytesPerFrame
+
+            val attempt = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(encoding)
+                            .setSampleRate(sr)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(alignedBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            }
+
+            val built = attempt.getOrNull()
+            if (built != null && built.state == AudioTrack.STATE_INITIALIZED) {
+                selectedTrack = built
+                selectedSr = sr
+                selectedPcm16 = isPcm16
+                break
+            } else {
+                runCatching { built?.release() }
+                lastFailure = attempt.exceptionOrNull()
+                    ?: IllegalStateException("AudioTrack not initialized ($sr Hz, enc=$encoding)")
+            }
+        }
+
+        val finalTrack = selectedTrack
+            ?: throw (lastFailure ?: IllegalStateException("Unable to open AudioTrack on device"))
+
         if (preferredDevice != null) {
-            built.preferredDevice = preferredDevice
+            runCatching { finalTrack.preferredDevice = preferredDevice }
         }
-        track = built
+        track = finalTrack
+        usePcm16 = selectedPcm16
+        actualSampleRateHz = selectedSr
+        outputEncodingLabel = if (selectedPcm16) "PCM-16" else "Float32"
         actualBufferSizeFrames = track.bufferSizeInFrames.coerceAtLeast(minBlockFrames)
     }
 
@@ -107,7 +164,15 @@ private class AndroidAudioTrackSink(
     }
 
     override fun writeFloat(buffer: FloatArray, offset: Int, count: Int): Int {
-        return track.write(buffer, offset, count, AudioTrack.WRITE_BLOCKING)
+        return if (!usePcm16) {
+            track.write(buffer, offset, count, AudioTrack.WRITE_BLOCKING)
+        } else {
+            if (pcm16Scratch.size < count) {
+                pcm16Scratch = ShortArray(count)
+            }
+            convertFloatToPcm16(buffer, offset, pcm16Scratch, count)
+            track.write(pcm16Scratch, 0, count, AudioTrack.WRITE_BLOCKING)
+        }
     }
 
     override fun stopAndRelease() {
@@ -522,15 +587,14 @@ class AndroidAudioDspEngine(
         activeWorkerCount.incrementAndGet()
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
 
-        val sr = dspConfig.sampleRateHz.coerceIn(44100, 96000)
-        dspProcessor.setSampleRate(sr)
+        var sr = dspConfig.sampleRateHz.coerceIn(44100, 96000)
         val blockFrames = dspConfig.bufferSizeFrames.coerceIn(128, 2048)
 
         var sink: AudioOutputSink? = null
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
         var codecSampleRate = sr
-        var codecChannels = 2
+        var rawCodecChannels = 2
         var codecIsFloat = false
         var sawInputEos = false
         var sawOutputEos = false
@@ -539,6 +603,11 @@ class AndroidAudioDspEngine(
         var fifoRead = 0
         var fifoWrite = 0
         var fifoCount = 0
+        var resamplePos = 0.0
+        var lastSrcL = 0f
+        var lastSrcR = 0f
+        var curSrcL = 0f
+        var curSrcR = 0f
 
         fun closeDecoder() {
             runCatching { codec?.stop() }
@@ -548,9 +617,27 @@ class AndroidAudioDspEngine(
             extractor = null
         }
 
+        fun resetDecoderBuffers(targetRate: Int, channels: Int, isFloat: Boolean) {
+            codecSampleRate = targetRate.coerceIn(8000, 192000)
+            rawCodecChannels = channels.coerceAtLeast(1)
+            codecIsFloat = isFloat
+            fifoRead = 0
+            fifoWrite = 0
+            fifoCount = 0
+            resamplePos = 0.0
+            lastSrcL = 0f
+            lastSrcR = 0f
+            curSrcL = 0f
+            curSrcR = 0f
+        }
+
         fun openDecoder(track: MixerAudioTrack): Boolean {
+            closeDecoder()
+            var localEx: MediaExtractor? = null
+            var localMc: MediaCodec? = null
             return try {
                 val ex = MediaExtractor()
+                localEx = ex
                 ex.setDataSource(context, Uri.parse(track.uriString), null)
                 var audioTrackIdx = -1
                 var format: MediaFormat? = null
@@ -570,16 +657,34 @@ class AndroidAudioDspEngine(
                 }
                 ex.selectTrack(audioTrackIdx)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: "audio/*"
-                codecSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                codecChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                val initialSr = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                } else sr
+                val initialCh = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                } else 2
                 if (format.containsKey(MediaFormat.KEY_DURATION)) {
                     val durMs = (format.getLong(MediaFormat.KEY_DURATION) / 1000L).coerceAtLeast(0L)
                     currentDurationMs = durMs
                     onTrackDurationResolved?.invoke(durMs)
                 }
                 val mc = MediaCodec.createDecoderByType(mime)
+                localMc = mc
                 mc.configure(format, null, null, 0)
                 mc.start()
+
+                val outFmt = runCatching { mc.outputFormat }.getOrNull()
+                val outSr = if (outFmt?.containsKey(MediaFormat.KEY_SAMPLE_RATE) == true) {
+                    outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                } else initialSr
+                val outCh = if (outFmt?.containsKey(MediaFormat.KEY_CHANNEL_COUNT) == true) {
+                    outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                } else initialCh
+                val outIsFloat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                    outFmt?.containsKey(MediaFormat.KEY_PCM_ENCODING) == true &&
+                    outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+
+                resetDecoderBuffers(outSr, outCh, outIsFloat)
                 extractor = ex
                 codec = mc
                 sawInputEos = false
@@ -592,6 +697,9 @@ class AndroidAudioDspEngine(
                 }
                 true
             } catch (e: Exception) {
+                runCatching { localMc?.stop() }
+                runCatching { localMc?.release() }
+                runCatching { localEx?.release() }
                 onPlaybackError?.invoke(e.message ?: "Failed to decode audio file")
                 false
             }
@@ -604,9 +712,22 @@ class AndroidAudioDspEngine(
                 sink.stopAndRelease()
                 return
             }
+            sr = sink.actualSampleRateHz.coerceIn(44100, 96000)
+            dspProcessor.setSampleRate(sr)
             currentSink = sink
             latestEstLatencyMs = ((sink.actualBufferSizeFrames + blockFrames).toFloat() / sr.toFloat()) * 1000f
             sink.play()
+
+            // Clear any prior ERROR state once hardware sink opens & plays cleanly
+            _engineStatus.update {
+                it.copy(
+                    connectionState = EngineConnectionState.CONNECTED,
+                    sampleRateHz = sr,
+                    bufferSizeFrames = blockFrames,
+                    latencyMs = latestEstLatencyMs,
+                    statusMessage = "DSP Engine Active • ${sr / 1000.0} kHz (${sink.outputEncodingLabel})"
+                )
+            }
 
             val trackToDecode = if (isFilePlaying) activeTrack else null
             if (trackToDecode != null) {
@@ -624,9 +745,6 @@ class AndroidAudioDspEngine(
 
             var oscPhase = 0.0
             var pinkB0 = 0f; var pinkB1 = 0f; var pinkB2 = 0f
-            var resamplePos = 0.0
-            var lastSrcL = 0f; var lastSrcR = 0f
-            var curSrcL = 0f; var curSrcR = 0f
             var lastTelemetryTimeNs = 0L
 
             while (threadRunning && workerGeneration.get() == generation && isAudioActive()) {
@@ -650,6 +768,7 @@ class AndroidAudioDspEngine(
                         extractor?.seekTo(seekTarget * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         codec?.flush()
                         fifoRead = 0; fifoWrite = 0; fifoCount = 0
+                        resamplePos = 0.0; lastSrcL = 0f; lastSrcR = 0f; curSrcL = 0f; curSrcR = 0f
                         sawInputEos = false; sawOutputEos = false
                         currentPositionMs = seekTarget
                         pausedPositionMs = seekTarget
@@ -661,10 +780,11 @@ class AndroidAudioDspEngine(
                     val ex = extractor
 
                     var pumpGuard = 0
-                    while (mc != null && ex != null && fifoCount < neededStereoFloats && !sawOutputEos && pumpGuard < 16) {
+                    while (mc != null && ex != null && fifoCount < neededStereoFloats && !sawOutputEos && pumpGuard < 64) {
                         pumpGuard++
+                        val ioTimeoutUs = if (fifoCount == 0) 1500L else 0L
                         if (!sawInputEos) {
-                            val inIdx = mc.dequeueInputBuffer(2000L)
+                            val inIdx = mc.dequeueInputBuffer(ioTimeoutUs)
                             if (inIdx >= 0) {
                                 val buf = mc.getInputBuffer(inIdx)
                                 val sampleSize = if (buf != null) ex.readSampleData(buf, 0) else -1
@@ -679,7 +799,7 @@ class AndroidAudioDspEngine(
                             }
                         }
 
-                        val outIdx = mc.dequeueOutputBuffer(codecInfo, 2000L)
+                        val outIdx = mc.dequeueOutputBuffer(codecInfo, ioTimeoutUs)
                         when {
                             outIdx >= 0 -> {
                                 val outBuf = mc.getOutputBuffer(outIdx)
@@ -687,14 +807,16 @@ class AndroidAudioDspEngine(
                                     outBuf.position(codecInfo.offset)
                                     outBuf.limit(codecInfo.offset + codecInfo.size)
                                     currentPositionMs = (codecInfo.presentationTimeUs / 1000L).coerceAtLeast(0L)
+                                    val chCount = rawCodecChannels.coerceAtLeast(1)
 
                                     if (codecIsFloat) {
                                         val fb = outBuf.order(ByteOrder.nativeOrder()).asFloatBuffer()
                                         val count = fb.remaining()
                                         var idx = 0
-                                        while (idx < count && fifoCount < decodedFifo.size - 2) {
-                                            val l = fb.get(idx++)
-                                            val r = if (codecChannels == 2 && idx < count) fb.get(idx++) else l
+                                        while (idx + chCount <= count && fifoCount < decodedFifo.size - 2) {
+                                            val l = fb.get(idx)
+                                            val r = if (chCount >= 2) fb.get(idx + 1) else l
+                                            idx += chCount
                                             decodedFifo[fifoWrite] = l
                                             fifoWrite = (fifoWrite + 1) % decodedFifo.size
                                             decodedFifo[fifoWrite] = r
@@ -706,9 +828,10 @@ class AndroidAudioDspEngine(
                                         val count = sb.remaining()
                                         var idx = 0
                                         val inv32768 = 1f / 32768f
-                                        while (idx < count && fifoCount < decodedFifo.size - 2) {
-                                            val l = sb.get(idx++) * inv32768
-                                            val r = if (codecChannels == 2 && idx < count) sb.get(idx++) * inv32768 else l
+                                        while (idx + chCount <= count && fifoCount < decodedFifo.size - 2) {
+                                            val l = sb.get(idx) * inv32768
+                                            val r = if (chCount >= 2) sb.get(idx + 1) * inv32768 else l
+                                            idx += chCount
                                             decodedFifo[fifoWrite] = l
                                             fifoWrite = (fifoWrite + 1) % decodedFifo.size
                                             decodedFifo[fifoWrite] = r
@@ -725,10 +848,10 @@ class AndroidAudioDspEngine(
                             outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                                 val newFmt = mc.outputFormat
                                 if (newFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                                    codecSampleRate = newFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                    codecSampleRate = newFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceIn(8000, 192000)
                                 }
                                 if (newFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                                    codecChannels = newFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                                    rawCodecChannels = newFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                                 }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && newFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                                     codecIsFloat = newFmt.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT

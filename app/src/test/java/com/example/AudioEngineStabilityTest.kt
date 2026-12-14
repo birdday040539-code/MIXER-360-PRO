@@ -12,6 +12,7 @@ import com.example.audio.engine.GlobalAudioEffectController
 import com.example.audio.engine.GlobalEqState
 import com.example.audio.engine.SessionEqualizerFactory
 import com.example.audio.engine.SessionEqualizerHandle
+import com.example.audio.engine.convertFloatToPcm16
 import com.example.audio.models.AudioTrack
 import com.example.audio.models.DspConfiguration
 import com.example.audio.models.EngineConnectionState
@@ -279,5 +280,45 @@ class AudioEngineStabilityTest {
         failingController.setGlobalEqEnabled(true)
         assertEquals(GlobalEqState.UNSUPPORTED, failingController.snapshot.value.state)
         assertFalse(failingController.snapshot.value.hasControl)
+    }
+
+    @Test
+    fun convertFloatToPcm16_clampsAndScalesCleanlyFor16BitFallbackDevices() {
+        val input = floatArrayOf(0f, -1.5f, 0f, 1.5f, 0.5f, -0.5f)
+        val out = ShortArray(4)
+        convertFloatToPcm16(src = input, srcOffset = 1, dst = out, count = 4)
+
+        assertEquals((-32767).toShort(), out[0])
+        assertEquals(0.toShort(), out[1])
+        assertEquals(32767.toShort(), out[2])
+        assertEquals(16383.toShort(), out[3])
+    }
+
+    @Test
+    fun engineRecoversFromErrorToConnectedWhenSinkOpensSuccessfully() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val failNext = AtomicBoolean(true)
+        val engine = AndroidAudioDspEngine(
+            context = context,
+            deviceLookup = { null },
+            sinkFactory = AudioOutputSinkFactory { sr, _, _ ->
+                if (failNext.get()) {
+                    throw UnsupportedOperationException("Simulated temporary device failure")
+                }
+                FakeOutputSink(actualBufferSizeFrames = 256)
+            }
+        )
+
+        engine.setSignalGeneratorMode(SignalGeneratorMode.SINE_440)
+        Thread.sleep(60L)
+        assertEquals(EngineConnectionState.ERROR, engine.engineStatus.value.connectionState)
+
+        // Subsequent start succeeds and must clear prior ERROR state back to CONNECTED
+        failNext.set(false)
+        engine.setSignalGeneratorMode(SignalGeneratorMode.SINE_1K)
+        Thread.sleep(60L)
+        assertEquals(EngineConnectionState.CONNECTED, engine.engineStatus.value.connectionState)
+
+        engine.release()
     }
 }

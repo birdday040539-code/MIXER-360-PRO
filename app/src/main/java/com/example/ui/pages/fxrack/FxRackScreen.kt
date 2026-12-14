@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -165,7 +167,10 @@ fun FxRackScreen(
                     )
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = "Select DSP effect algorithm (${FxLibrary.algorithms.size} Build-002 ready modules):",
                             style = MaterialTheme.typography.bodySmall,
@@ -453,7 +458,7 @@ private fun RackParamSliderRow(
                 activeTrackColor = SignalViolet,
                 inactiveTrackColor = StudioInsetWell
             ),
-            modifier = Modifier.height(26.dp)
+            modifier = Modifier.height(36.dp)
         )
     }
 }
