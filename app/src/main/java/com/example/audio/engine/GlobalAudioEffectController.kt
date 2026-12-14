@@ -302,14 +302,6 @@ class AndroidComprehensiveAudioEffectHandle(
             }
         }
 
-        // 5. DynamicsProcessing (High-Resolution API 28+ if supported)
-        dynamics?.let { dyn ->
-            if (runCatching { dyn.hasControl() }.getOrDefault(false)) {
-                runCatching {
-                    applyDynamicsProcessingInternal(dyn, peq, geq, fxSlots, master, dspConfig)
-                }
-            }
-        }
     }
 
     override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) {
@@ -397,7 +389,9 @@ class AndroidComprehensiveAudioEffectHandle(
         // Per-Channel Input Gain
         val sep = master.stereoSeparation
         val baseInputGainDb = if (master.masterBypass) 0f else {
-            dspConfig.inputGainDb + master.masterVolumeDb + if (master.dimEnabled) -20f else 0f
+            dspConfig.inputGainDb + master.masterVolumeDb +
+                master.loudnessBoostDb.coerceIn(0f, 12f) +
+                if (master.dimEnabled) -20f else 0f
         }
         val bal = master.balance.coerceIn(-1f, 1f)
         val panL = if (bal > 0f) (1f - bal) else 1f
