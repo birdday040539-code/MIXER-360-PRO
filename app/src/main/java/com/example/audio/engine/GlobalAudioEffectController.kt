@@ -193,9 +193,7 @@ class AndroidComprehensiveAudioEffectHandle(
             if (bassBoost != null) append(" + เบสบูสต์")
             if (virtualizer != null) append(" + 3D เซอร์ราวด์")
             if (loudness != null) append(" + เพิ่มความดัง")
-            if (dynamics != null && runCatching { dynamics.hasControl() }.getOrDefault(false)) {
-                append(" + ไดนามิกส์ 31 แบนด์")
-            }
+            if (dynamics == null && hardwareEq == null) append(" (ไม่รองรับ)")
         }
 
     override val bandCount: Int
