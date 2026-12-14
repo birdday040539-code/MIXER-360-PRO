@@ -263,17 +263,23 @@ fun DashboardScreen(
                 val gEq = uiState.globalEqSnapshot
                 val gColor = when (gEq.state) {
                     GlobalEqState.CONTROL_ACTIVE -> SignalEmerald
+                    GlobalEqState.WAITING_FOR_SESSION,
                     GlobalEqState.NO_CONTROL -> SignalAmber
                     GlobalEqState.UNSUPPORTED -> SignalCoral
                     GlobalEqState.OFF -> TextSecondary
                 }
                 StudioModuleCard(
-                    title = "ระบบปรับแต่งเสียงภายนอก (YouTube, Spotify, ระบบเครื่อง)",
-                    subtitle = "Android AudioEffect System Hook (Session 0 & Media Apps)",
+                    title = "ระบบปรับแต่งเสียงภายนอก",
+                    subtitle = "ทำงานได้เฉพาะแอปที่ส่ง Audio Session ID และอนุญาตให้ควบคุม",
                     accentColor = gColor,
                     headerAction = {
                         LedStatusPill(
-                            label = if (gEq.hasControl && gEq.effectEnabled) "ควบคุมระบบสำเร็จ" else if (gEq.requestedEnabled) "กำลังเชื่อมต่อ" else "ปิดการทำงาน",
+                            label = when {
+                                gEq.hasControl && gEq.effectEnabled -> "เชื่อมต่อแล้ว"
+                                gEq.state == GlobalEqState.WAITING_FOR_SESSION -> "รอ Audio Session"
+                                gEq.requestedEnabled -> "กำลังเชื่อมต่อ"
+                                else -> "ปิดการทำงาน"
+                            },
                             ledColor = gColor,
                             isActive = gEq.requestedEnabled
                         )
