@@ -349,6 +349,7 @@ class AndroidAudioDspEngine(
 
     override suspend fun applyAudioRouting(routing: AudioRouting) {
         selectedDeviceId = routing.selectedOutputDeviceId
+        dspProcessor.updateOutputBus(routing.outputBus)
         currentSink?.setPreferredDevice(deviceLookup(selectedDeviceId))
     }
 

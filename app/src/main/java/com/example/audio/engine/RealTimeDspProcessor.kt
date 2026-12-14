@@ -7,6 +7,7 @@ import com.example.audio.models.FxType
 import com.example.audio.models.GraphicEqParameters
 import com.example.audio.models.MasterCompressorParams
 import com.example.audio.models.MasterMixerParameters
+import com.example.audio.models.OutputBus
 import com.example.audio.models.ParametricEqParameters
 import kotlin.math.PI
 import kotlin.math.abs
@@ -158,6 +159,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
     @Volatile private var geqParams = GraphicEqParameters()
     @Volatile private var fxSlots: List<FxSlotParameters> = FxLibrary.createDefault8Slots()
     @Volatile private var masterParams = MasterMixerParameters()
+    @Volatile private var outputBus = OutputBus.MAIN_LR
 
     @Volatile private var peqDirty = true
     @Volatile private var geqDirty = true
@@ -167,6 +169,8 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
     private val peqBands = Array(4) { StereoBiquad() }
     private val geqBands = Array(31) { StereoBiquad() }
     private val geqActiveFlags = BooleanArray(31)
+    private val subOutLpf = StereoBiquad()
+    private var subOutLastSr = -1
 
     private val fxRuntimes = Array(8) { FxSlotRuntime() }
 
@@ -206,11 +210,17 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         masterParams = params
     }
 
+    fun updateOutputBus(bus: OutputBus) {
+        outputBus = bus
+    }
+
     fun resetAllStates() {
         peqHpf.resetState()
         peqLpf.resetState()
         peqBands.forEach { it.resetState() }
         geqBands.forEach { it.resetState() }
+        subOutLpf.resetState()
+        subOutLastSr = -1
         fxRuntimes.forEach { it.reset() }
         masterCompEnv = 1f
         masterLimGain = 1f
@@ -296,7 +306,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 val runtime = fxRuntimes[slotIdx]
 
                 if (slot.routingMode == FxRoutingMode.INSERT) {
-                    processFxSlotInPlace(slot, runtime, left, right, frames, sr)
+                    processFxSlotInPlace(slot, runtime, left, right, frames, sr, wetOnly = false)
                 } else {
                     if (!hasSendReturn) {
                         sendSumL.fill(0f, 0, frames)
@@ -309,7 +319,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                         fxL[i] = left[i] * sendGain
                         fxR[i] = right[i] * sendGain
                     }
-                    processFxSlotInPlace(slot, runtime, fxL, fxR, frames, sr)
+                    processFxSlotInPlace(slot, runtime, fxL, fxR, frames, sr, wetOnly = true)
                     for (i in 0 until frames) {
                         sendSumL[i] += fxL[i] * retGain
                         sendSumR[i] += fxR[i] * retGain
@@ -361,6 +371,19 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 left[i] = (left[i] * gainL).coerceIn(-1f, 1f)
                 right[i] = (right[i] * gainR).coerceIn(-1f, 1f)
             }
+
+            if (outputBus == OutputBus.SUB_OUT) {
+                if (subOutLastSr != sr) {
+                    subOutLpf.setLpf(120f, sr)
+                    subOutLastSr = sr
+                }
+                for (i in 0 until frames) {
+                    val monoSub = 0.5f * (left[i] + right[i])
+                    val filtered = subOutLpf.processSampleL(monoSub).coerceIn(-1f, 1f)
+                    left[i] = filtered
+                    right[i] = filtered
+                }
+            }
         }
     }
 
@@ -370,7 +393,8 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         left: FloatArray,
         right: FloatArray,
         frames: Int,
-        sr: Int
+        sr: Int,
+        wetOnly: Boolean
     ) {
         val params = slot.currentParams()
         val inGain = dbToLinear(slot.inputLevelDb)
@@ -378,7 +402,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         val wet = (slot.wetDryPercent / 100f).coerceIn(0f, 1f)
         val mixScale = (slot.mixPercent / 100f).coerceIn(0f, 1f)
         val effectiveWet = wet * (0.5f + mixScale * 0.5f)
-        val dry = 1f - effectiveWet
+        val dry = if (wetOnly) 0f else (1f - effectiveWet)
 
         when (slot.fxType) {
             FxType.HALL_REVERB, FxType.ROOM_REVERB -> {

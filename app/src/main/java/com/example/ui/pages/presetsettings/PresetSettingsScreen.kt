@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -388,6 +390,52 @@ fun PresetSettingsScreen(
                     label = "Float32 Internal DSP Precision",
                     checked = dsp.float32Processing,
                     onCheckedChange = { c -> onUpdateDspConfig { it.copy(float32Processing = c) } }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "INPUT GAIN TRIM (STAGE 2)",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        color = TextSecondary
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "%+.1f dB", dsp.inputGainDb),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = SignalCyan
+                        )
+                        if (kotlin.math.abs(dsp.inputGainDb) >= 0.1f) {
+                            OutlinedButton(
+                                onClick = { onUpdateDspConfig { it.copy(inputGainDb = 0f) } },
+                                border = BorderStroke(1.dp, StudioBorder),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(24.dp)
+                            ) {
+                                Text("0 dB", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalAmber)
+                            }
+                        }
+                    }
+                }
+                Slider(
+                    value = dsp.inputGainDb,
+                    onValueChange = { g -> onUpdateDspConfig { it.copy(inputGainDb = g) } },
+                    valueRange = -18f..12f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = SignalCyan,
+                        activeTrackColor = SignalCyan,
+                        inactiveTrackColor = StudioInsetWell
+                    ),
+                    modifier = Modifier.testTag("settings_input_gain_slider")
                 )
             }
         }

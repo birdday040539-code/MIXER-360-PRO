@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Clear
@@ -39,8 +41,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -144,9 +144,20 @@ fun MusicPlayerScreen(
                 subtitle = "Local Audio Library + Policy-Compliant YouTube Player",
                 accentColor = SignalCyan,
                 headerAction = {
+                    val engineConnected = uiState.engineStatus.connectionState == com.example.audio.models.EngineConnectionState.CONNECTED
+                    val pillLabel = when {
+                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED -> "POLICY EMBED"
+                        engineConnected -> "DSP LIVE"
+                        else -> "DSP STANDBY"
+                    }
+                    val pillColor = when {
+                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED -> SignalAmber
+                        engineConnected -> SignalEmerald
+                        else -> TextSecondary
+                    }
                     LedStatusPill(
-                        label = "DSP HOOK READY",
-                        ledColor = SignalAmber
+                        label = pillLabel,
+                        ledColor = pillColor
                     )
                 }
             ) {
@@ -444,7 +455,7 @@ fun MusicPlayerScreen(
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PlaylistAdd,
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                                 contentDescription = "Add to Queue",
                                 tint = TextSecondary
                             )
@@ -473,7 +484,7 @@ fun MusicPlayerScreen(
                 ) {
                     if (player.queue.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.QueueMusic, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Queue is empty", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         }

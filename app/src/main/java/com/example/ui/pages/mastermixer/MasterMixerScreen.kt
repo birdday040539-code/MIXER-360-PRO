@@ -101,9 +101,10 @@ fun MasterMixerScreen(
                         defaultValue = 0f,
                         valueText = if (master.muted) "MUTE" else String.format(java.util.Locale.US, "%+.1f", master.masterVolumeDb),
                         onValueChange = { v -> onUpdateMaster { it.copy(masterVolumeDb = v) } },
-                        faderHeight = 200.dp,
+                        faderHeight = if (uiState.uiSettings.compactFaders) 156.dp else 200.dp,
                         accentColor = if (master.muted) SignalCoral else SignalCyan,
                         enabled = !master.muted,
+                        showValueText = uiState.uiSettings.showDbReadouts,
                         testTag = "master_volume_fader"
                     )
 

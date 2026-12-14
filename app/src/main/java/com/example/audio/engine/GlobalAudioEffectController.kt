@@ -1,8 +1,15 @@
 package com.example.audio.engine
 
 import android.media.audiofx.AudioEffect
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.os.Build
+import androidx.annotation.RequiresApi
+import com.example.audio.models.DspConfiguration
+import com.example.audio.models.FxSlotParameters
+import com.example.audio.models.FxType
 import com.example.audio.models.GraphicEqParameters
+import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.ParametricEqParameters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,14 +29,33 @@ data class GlobalEqSnapshot(
     val hasControl: Boolean = false,
     val effectEnabled: Boolean = false,
     val bandCount: Int = 0,
-    val statusMessage: String = "External Audio EQ disabled — Local Float32 DSP unaffected"
+    val statusMessage: String = "External Audio DSP disabled — Local Float32 DSP unaffected"
 )
 
 /**
- * Wrapper around Android [Equalizer] so Session 0 control checks (`hasControl()`,
- * `OnControlStatusChangeListener`, `OnEnableStatusChangeListener`, error codes, and cleanup)
- * are cleanly testable without hardware audio drivers.
+ * Unified abstraction over Android Session 0 audio effects:
+ * - API 28+ [DynamicsProcessing] (31-Band EQ + Multi-Band Compressor + Master Gain + Limiter)
+ * - Fallback [Equalizer] (5-band hardware EQ) for older devices or restricted HALs
  */
+interface SessionAudioEffectHandle {
+    val backendLabel: String
+    val bandCount: Int
+    fun hasControl(): Boolean
+    fun getEnabled(): Boolean
+    fun setEnabled(enabled: Boolean): Int
+    fun applyConsoleState(
+        peq: ParametricEqParameters,
+        geq: GraphicEqParameters,
+        fxSlots: List<FxSlotParameters>,
+        master: MasterMixerParameters,
+        dspConfig: DspConfiguration
+    )
+    fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit)
+    fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit)
+    fun release()
+}
+
+// Backwards-compatible test handle for 5-band Equalizer unit tests
 interface SessionEqualizerHandle {
     val numberOfBands: Short
     val minLevelMb: Short
@@ -46,6 +72,48 @@ interface SessionEqualizerHandle {
 
 fun interface SessionEqualizerFactory {
     fun createSessionZeroEqualizer(): SessionEqualizerHandle
+}
+
+fun interface SessionAudioEffectFactory {
+    fun createSessionZeroEffect(): SessionAudioEffectHandle
+}
+
+private class EqualizerEffectAdapter(
+    private val eq: SessionEqualizerHandle
+) : SessionAudioEffectHandle {
+    override val backendLabel: String = "${eq.numberOfBands}-Band Hardware EQ"
+    override val bandCount: Int get() = eq.numberOfBands.toInt()
+    override fun hasControl(): Boolean = eq.hasControl()
+    override fun getEnabled(): Boolean = eq.getEnabled()
+    override fun setEnabled(enabled: Boolean): Int = eq.setEnabled(enabled)
+    override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) =
+        eq.setControlStatusListener(listener)
+    override fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit) =
+        eq.setEnableStatusListener(listener)
+    override fun release() = eq.release()
+
+    override fun applyConsoleState(
+        peq: ParametricEqParameters,
+        geq: GraphicEqParameters,
+        fxSlots: List<FxSlotParameters>,
+        master: MasterMixerParameters,
+        dspConfig: DspConfiguration
+    ) {
+        val bands = eq.numberOfBands.toInt()
+        val minMb = eq.minLevelMb.toInt()
+        val maxMb = eq.maxLevelMb.toInt()
+        for (b in 0 until bands) {
+            val bandIdx = b.toShort()
+            val freqHz = eq.getCenterFreqHz(bandIdx)
+            val eqDb = if (master.masterBypass) 0f else {
+                val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(freqHz, peq)
+                val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(freqHz, geq.bandGainsDb)
+                peqDb + geqDb
+            }
+            val totalMb = (eqDb * 100f).roundToInt().coerceIn(minMb, maxMb)
+            eq.setBandLevel(bandIdx, totalMb.toShort())
+        }
+    }
 }
 
 private class AndroidSessionEqualizerHandle : SessionEqualizerHandle {
@@ -82,22 +150,193 @@ private class AndroidSessionEqualizerHandle : SessionEqualizerHandle {
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.P)
+private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
+    private val isoFreqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
+    private val dp: DynamicsProcessing
+
+    init {
+        val cfg = DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+            2,
+            true,
+            isoFreqs.size,
+            true,
+            3,
+            false,
+            0,
+            true
+        )
+            .setPreferredFrameDuration(10f)
+            .build()
+
+        // Configure 31-band Pre-EQ center cutoffs
+        for (i in isoFreqs.indices) {
+            cfg.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, isoFreqs[i], 0f))
+        }
+        // Configure 3-band MBC (Low / Mid / High)
+        cfg.setMbcBandAllChannelsTo(
+            0,
+            DynamicsProcessing.MbcBand(false, 180f, 10f, 120f, 3f, -14f, 3f, -80f, 1f, 0f, 0f)
+        )
+        cfg.setMbcBandAllChannelsTo(
+            1,
+            DynamicsProcessing.MbcBand(false, 3200f, 10f, 120f, 3f, -16f, 3f, -80f, 1f, 0f, 0f)
+        )
+        cfg.setMbcBandAllChannelsTo(
+            2,
+            DynamicsProcessing.MbcBand(false, 20000f, 8f, 100f, 3.5f, -18f, 3f, -80f, 1f, 0f, 0f)
+        )
+        dp = DynamicsProcessing(0, 0, cfg)
+    }
+
+    override val backendLabel: String = "31-Band EQ + Comp + Limiter + Gain"
+    override val bandCount: Int = isoFreqs.size
+
+    override fun hasControl(): Boolean = runCatching { dp.hasControl() }.getOrDefault(false)
+    override fun getEnabled(): Boolean = runCatching { dp.enabled }.getOrDefault(false)
+    override fun setEnabled(enabled: Boolean): Int = dp.setEnabled(enabled)
+
+    override fun applyConsoleState(
+        peq: ParametricEqParameters,
+        geq: GraphicEqParameters,
+        fxSlots: List<FxSlotParameters>,
+        master: MasterMixerParameters,
+        dspConfig: DspConfiguration
+    ) {
+        // 1. Input Gain + Master Fader + Dim + Mute
+        val inputGainDb = when {
+            master.muted -> -80f
+            master.masterBypass -> 0f
+            else -> (dspConfig.inputGainDb + master.masterVolumeDb + if (master.dimEnabled) -20f else 0f)
+                .coerceIn(-60f, 18f)
+        }
+        dp.setInputGainAllChannelsTo(inputGainDb)
+
+        // 2. 31-Band Pre-EQ (combines 4-Band PEQ + HPF/LPF + 31-Band GEQ)
+        for (i in isoFreqs.indices) {
+            val freqHz = isoFreqs[i]
+            val totalDb = if (master.masterBypass) 0f else {
+                val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(freqHz, peq)
+                val geqDb = if (geq.bypassed) 0f else geq.bandGainsDb.getOrElse(i) { 0f }
+                (peqDb + geqDb).coerceIn(-24f, 24f)
+            }
+            dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqHz, totalDb))
+        }
+
+        // 3. 3-Band Multi-Band Compressor (combines FX Multiband / FX Comp + Master Bus Comp)
+        val mbSlot = fxSlots.firstOrNull { it.enabled && it.fxType == FxType.MULTIBAND_DYNAMICS }
+        val fxCompSlot = fxSlots.firstOrNull { it.enabled && it.fxType == FxType.COMPRESSOR }
+        val masterComp = master.compressor
+        val mbcActive = !master.masterBypass && (masterComp.enabled || mbSlot != null || fxCompSlot != null)
+
+        val mbParams = mbSlot?.currentParams().orEmpty()
+        val fxCompParams = fxCompSlot?.currentParams().orEmpty()
+        val lowX = (mbParams["lowXoverHz"] ?: 180f).coerceIn(60f, 500f)
+        val highX = (mbParams["highXoverHz"] ?: 3200f).coerceIn(1000f, 8000f)
+
+        val baseThresh = if (fxCompSlot != null) (fxCompParams["thresholdDb"] ?: -16f) else masterComp.thresholdDb
+        val baseRatio = if (fxCompSlot != null) (fxCompParams["ratio"] ?: 4f) else masterComp.ratio
+        val baseAttack = if (fxCompSlot != null) (fxCompParams["attackMs"] ?: 12f) else masterComp.attackMs
+        val baseRelease = if (fxCompSlot != null) (fxCompParams["releaseMs"] ?: 140f) else masterComp.releaseMs
+        val baseMakeup = if (masterComp.enabled) masterComp.makeupDb else 0f
+
+        val lowThresh = if (mbSlot != null) (mbParams["lowCompDb"] ?: baseThresh) else baseThresh
+        val midThresh = if (mbSlot != null) (mbParams["midCompDb"] ?: baseThresh) else baseThresh
+        val highThresh = if (mbSlot != null) (mbParams["highCompDb"] ?: baseThresh) else baseThresh
+
+        dp.setMbcBandAllChannelsTo(
+            0,
+            DynamicsProcessing.MbcBand(
+                mbcActive, lowX, baseAttack.coerceIn(1f, 200f), baseRelease.coerceIn(10f, 1000f),
+                baseRatio.coerceIn(1f, 20f), lowThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
+            )
+        )
+        dp.setMbcBandAllChannelsTo(
+            1,
+            DynamicsProcessing.MbcBand(
+                mbcActive, highX, baseAttack.coerceIn(1f, 200f), baseRelease.coerceIn(10f, 1000f),
+                baseRatio.coerceIn(1f, 20f), midThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
+            )
+        )
+        dp.setMbcBandAllChannelsTo(
+            2,
+            DynamicsProcessing.MbcBand(
+                mbcActive, 20000f, baseAttack.coerceIn(1f, 200f), baseRelease.coerceIn(10f, 1000f),
+                baseRatio.coerceIn(1f, 20f), highThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
+            )
+        )
+
+        // 4. Master Brickwall Limiter
+        val lim = master.limiter
+        val limEnabled = !master.masterBypass && lim.enabled
+        dp.setLimiterAllChannelsTo(
+            DynamicsProcessing.Limiter(
+                true,
+                limEnabled,
+                0,
+                1f,
+                lim.releaseMs.coerceIn(10f, 500f),
+                10f,
+                lim.ceilingDb.coerceIn(-24f, 0f),
+                0f
+            )
+        )
+    }
+
+    override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) {
+        dp.setControlStatusListener(AudioEffect.OnControlStatusChangeListener { _, granted ->
+            listener(granted)
+        })
+    }
+
+    override fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit) {
+        dp.setEnableStatusListener(AudioEffect.OnEnableStatusChangeListener { _, enabled ->
+            listener(enabled)
+        })
+    }
+
+    override fun release() {
+        runCatching { dp.setControlStatusListener(null as AudioEffect.OnControlStatusChangeListener?) }
+        runCatching { dp.setEnableStatusListener(null as AudioEffect.OnEnableStatusChangeListener?) }
+        runCatching { dp.enabled = false }
+        runCatching { dp.release() }
+    }
+}
+
 /**
- * Manages optional Android AudioEffect Session 0 (Global Output Mix) EQ separately from
+ * Manages optional Android AudioEffect Session 0 (Global Output Mix) separately from
  * the app's Local Float32 DSP Engine.
  *
- * Strictly checks `hasControl()`, `OnControlStatusChangeListener`, and enable status before
- * reporting active control, and never claims guaranteed system-wide DSP if Android/OEM blocks
- * Session 0 or another app owns audio effect control.
+ * Uses Android 9+ [DynamicsProcessing] (31-Band EQ + 3-Band Comp + Master Gain + Limiter)
+ * when available, falling back to 5-band [Equalizer] on older OS versions or restricted HALs.
+ * Strictly checks `hasControl()` and enable status before reporting active control.
  */
 class GlobalAudioEffectController(
-    private val factory: SessionEqualizerFactory = SessionEqualizerFactory { AndroidSessionEqualizerHandle() }
+    private val effectFactory: SessionAudioEffectFactory = SessionAudioEffectFactory {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching<SessionAudioEffectHandle> { AndroidSessionDynamicsHandle() }
+                .getOrElse { EqualizerEffectAdapter(AndroidSessionEqualizerHandle()) }
+        } else {
+            EqualizerEffectAdapter(AndroidSessionEqualizerHandle())
+        }
+    }
 ) {
+    // Convenience constructor for Equalizer-specific unit tests
+    constructor(equalizerFactory: SessionEqualizerFactory) : this(
+        effectFactory = SessionAudioEffectFactory {
+            EqualizerEffectAdapter(equalizerFactory.createSessionZeroEqualizer())
+        }
+    )
+
     private val lock = Any()
-    private var handle: SessionEqualizerHandle? = null
+    private var handle: SessionAudioEffectHandle? = null
     private var requestedEnabled = false
     private var lastPeq = ParametricEqParameters()
     private var lastGeq = GraphicEqParameters()
+    private var lastFxSlots = FxLibrary.createDefault8Slots()
+    private var lastMaster = MasterMixerParameters()
+    private var lastDspConfig = DspConfiguration()
 
     private val _snapshot = MutableStateFlow(GlobalEqSnapshot())
     val snapshot: StateFlow<GlobalEqSnapshot> = _snapshot.asStateFlow()
@@ -105,11 +344,17 @@ class GlobalAudioEffectController(
     fun setGlobalEqEnabled(
         enabled: Boolean,
         peq: ParametricEqParameters = lastPeq,
-        geq: GraphicEqParameters = lastGeq
+        geq: GraphicEqParameters = lastGeq,
+        fxSlots: List<FxSlotParameters> = lastFxSlots,
+        master: MasterMixerParameters = lastMaster,
+        dspConfig: DspConfiguration = lastDspConfig
     ) {
         synchronized(lock) {
             lastPeq = peq
             lastGeq = geq
+            lastFxSlots = fxSlots
+            lastMaster = master
+            lastDspConfig = dspConfig
             requestedEnabled = enabled
 
             if (!enabled) {
@@ -120,31 +365,33 @@ class GlobalAudioEffectController(
                     hasControl = false,
                     effectEnabled = false,
                     bandCount = 0,
-                    statusMessage = "External Audio EQ disabled — Local Float32 DSP unaffected"
+                    statusMessage = "External Audio DSP disabled — Local Float32 DSP unaffected"
                 )
                 return
             }
 
             try {
                 releaseHandleLocked()
-                val eq = factory.createSessionZeroEqualizer()
-                handle = eq
+                val effect = effectFactory.createSessionZeroEffect()
+                handle = effect
 
-                eq.setControlStatusListener { controlGranted ->
+                effect.setControlStatusListener { controlGranted ->
                     synchronized(lock) {
-                        if (!requestedEnabled || handle !== eq) return@synchronized
+                        if (!requestedEnabled || handle !== effect) return@synchronized
                         if (controlGranted) {
-                            runCatching { applyEqCurveLocked(eq, lastPeq, lastGeq) }
+                            runCatching {
+                                effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
+                            }
                         }
-                        refreshSnapshotLocked(eq, errorOverride = null)
+                        refreshSnapshotLocked(effect, errorOverride = null)
                     }
                 }
 
-                eq.setEnableStatusListener { isEnabled ->
+                effect.setEnableStatusListener { isEnabled ->
                     synchronized(lock) {
-                        if (!requestedEnabled || handle !== eq) return@synchronized
+                        if (!requestedEnabled || handle !== effect) return@synchronized
                         refreshSnapshotLocked(
-                            eq,
+                            effect,
                             errorOverride = if (!isEnabled && requestedEnabled) {
                                 "External AudioEffect disabled by Android OS or device"
                             } else null
@@ -152,8 +399,8 @@ class GlobalAudioEffectController(
                     }
                 }
 
-                val controlBeforeEnable = eq.hasControl()
-                val enableCode = eq.setEnabled(true)
+                val controlBeforeEnable = effect.hasControl()
+                val enableCode = effect.setEnabled(true)
                 if (enableCode != AudioEffect.SUCCESS) {
                     val codeLabel = when (enableCode) {
                         AudioEffect.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
@@ -171,16 +418,16 @@ class GlobalAudioEffectController(
                         statusMessage = if (!controlBeforeEnable) {
                             "No Global Control ($codeLabel) — Blocked by OS or another EQ app"
                         } else {
-                            "Android Session 0 Equalizer failed ($codeLabel)"
+                            "Android Session 0 Effect failed ($codeLabel)"
                         }
                     )
                     return
                 }
 
-                if (eq.hasControl() && eq.getEnabled()) {
-                    applyEqCurveLocked(eq, peq, geq)
+                if (effect.hasControl() && effect.getEnabled()) {
+                    effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig)
                 }
-                refreshSnapshotLocked(eq, errorOverride = null)
+                refreshSnapshotLocked(effect, errorOverride = null)
             } catch (t: Throwable) {
                 releaseHandleLocked()
                 _snapshot.value = GlobalEqSnapshot(
@@ -195,17 +442,26 @@ class GlobalAudioEffectController(
         }
     }
 
-    fun syncConsoleEq(peq: ParametricEqParameters, geq: GraphicEqParameters) {
+    fun syncConsoleState(
+        peq: ParametricEqParameters = lastPeq,
+        geq: GraphicEqParameters = lastGeq,
+        fxSlots: List<FxSlotParameters> = lastFxSlots,
+        master: MasterMixerParameters = lastMaster,
+        dspConfig: DspConfiguration = lastDspConfig
+    ) {
         synchronized(lock) {
             lastPeq = peq
             lastGeq = geq
-            val eq = handle ?: return
+            lastFxSlots = fxSlots
+            lastMaster = master
+            lastDspConfig = dspConfig
+            val effect = handle ?: return
             if (!requestedEnabled) return
             try {
-                if (eq.hasControl() && eq.getEnabled()) {
-                    applyEqCurveLocked(eq, peq, geq)
+                if (effect.hasControl() && effect.getEnabled()) {
+                    effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig)
                 }
-                refreshSnapshotLocked(eq, errorOverride = null)
+                refreshSnapshotLocked(effect, errorOverride = null)
             } catch (t: Throwable) {
                 releaseHandleLocked()
                 _snapshot.value = GlobalEqSnapshot(
@@ -214,10 +470,14 @@ class GlobalAudioEffectController(
                     hasControl = false,
                     effectEnabled = false,
                     bandCount = 0,
-                    statusMessage = "External EQ lost session: ${t.message ?: "Error"}"
+                    statusMessage = "External DSP lost session: ${t.message ?: "Error"}"
                 )
             }
         }
+    }
+
+    fun syncConsoleEq(peq: ParametricEqParameters, geq: GraphicEqParameters) {
+        syncConsoleState(peq = peq, geq = geq)
     }
 
     fun release() {
@@ -233,51 +493,17 @@ class GlobalAudioEffectController(
         handle = null
     }
 
-    private fun applyEqCurveLocked(
-        eq: SessionEqualizerHandle,
-        peq: ParametricEqParameters,
-        geq: GraphicEqParameters
-    ) {
-        val bands = eq.numberOfBands.toInt()
-        val minMb = eq.minLevelMb.toInt()
-        val maxMb = eq.maxLevelMb.toInt()
-        for (b in 0 until bands) {
-            val bandIdx = b.toShort()
-            val freqHz = eq.getCenterFreqHz(bandIdx)
-            val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(freqHz, peq)
-            val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(freqHz, geq.bandGainsDb)
-            val totalMb = ((peqDb + geqDb) * 100f).roundToInt().coerceIn(minMb, maxMb)
-            eq.setBandLevel(bandIdx, totalMb.toShort())
-        }
-    }
-
-    private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
-        val freqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
-        if (gains.size < freqs.size) return 0f
-        if (freqHz <= freqs.first()) return gains.first()
-        if (freqHz >= freqs.last()) return gains.last()
-        for (i in 0 until freqs.lastIndex) {
-            val f0 = freqs[i]
-            val f1 = freqs[i + 1]
-            if (freqHz in f0..f1) {
-                val frac = (freqHz - f0) / (f1 - f0).coerceAtLeast(1f)
-                return gains[i] * (1f - frac) + gains[i + 1] * frac
-            }
-        }
-        return 0f
-    }
-
-    private fun refreshSnapshotLocked(eq: SessionEqualizerHandle, errorOverride: String?) {
-        val hasControl = eq.hasControl()
-        val enabled = eq.getEnabled()
-        val bands = eq.numberOfBands.toInt()
+    private fun refreshSnapshotLocked(effect: SessionAudioEffectHandle, errorOverride: String?) {
+        val hasControl = effect.hasControl()
+        val enabled = effect.getEnabled()
+        val bands = effect.bandCount
 
         val state: GlobalEqState
         val msg: String
         when {
             !hasControl -> {
                 state = GlobalEqState.NO_CONTROL
-                msg = "Attached (Session 0), but hasControl() is FALSE — OS/OEM or another app owns EQ control"
+                msg = "Attached (Session 0), but hasControl() is FALSE — OS/OEM or another app owns control"
             }
             !enabled -> {
                 state = GlobalEqState.UNSUPPORTED
@@ -285,7 +511,7 @@ class GlobalAudioEffectController(
             }
             else -> {
                 state = GlobalEqState.CONTROL_ACTIVE
-                msg = "Experimental Session 0 (${bands}-Band Hardware EQ) active • Test with external apps on real device"
+                msg = "Session 0 Active (${effect.backendLabel}) • Note: Time FX (Reverb/Delay) require Local Audio"
             }
         }
 
@@ -298,4 +524,20 @@ class GlobalAudioEffectController(
             statusMessage = msg
         )
     }
+}
+
+private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
+    val freqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
+    if (gains.size < freqs.size) return 0f
+    if (freqHz <= freqs.first()) return gains.first()
+    if (freqHz >= freqs.last()) return gains.last()
+    for (i in 0 until freqs.lastIndex) {
+        val f0 = freqs[i]
+        val f1 = freqs[i + 1]
+        if (freqHz in f0..f1) {
+            val frac = (freqHz - f0) / (f1 - f0).coerceAtLeast(1f)
+            return gains[i] * (1f - frac) + gains[i + 1] * frac
+        }
+    }
+    return 0f
 }

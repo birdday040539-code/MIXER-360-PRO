@@ -11,6 +11,7 @@ import com.example.audio.models.GraphicEqParameters
 import com.example.audio.models.MasterCompressorParams
 import com.example.audio.models.MasterLimiterParams
 import com.example.audio.models.MasterMixerParameters
+import com.example.audio.models.OutputBus
 import com.example.audio.models.ParametricBand
 import com.example.audio.models.ParametricEqParameters
 import kotlin.math.PI
@@ -43,6 +44,13 @@ class DspAndFftTest {
         val sr = 48000
         val frames = 4096
         val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false)
+            )
+        )
 
         val dry = generateSine(1000f, sr, frames, 0.25f)
         val dryRms = rms(dry)
@@ -133,6 +141,7 @@ class DspAndFftTest {
         val sr = 48000
         val frames = 4096
         val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
 
         // Master Compressor compresses loud -2dBFS signal when threshold is -24 dB, ratio 6:1, makeup 0 dB
         dsp.updateMasterMixer(
@@ -242,5 +251,34 @@ class DspAndFftTest {
         assertEquals(-1.0f, clipSnap.stereoCorrelation!!, 0.02f)
         assertTrue(clipSnap.clippedLeft)
         assertTrue(clipSnap.clippedRight)
+    }
+
+    @Test
+    fun dspProcessor_subOutBusApplies120HzMonoCrossover() {
+        val sr = 48000
+        val frames = 4096
+        val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false)
+            )
+        )
+        dsp.updateOutputBus(OutputBus.SUB_OUT)
+
+        // 60 Hz sub-bass passes cleanly
+        val subL = generateSine(60f, sr, frames, 0.4f)
+        val subR = subL.copyOf()
+        dsp.processBlock(subL, subR, frames)
+        val subRms = rms(subL.copyOfRange(1024, frames))
+        assertTrue("Expected 60 Hz to pass SUB_OUT 120 Hz LPF, got RMS=$subRms", subRms > 0.22f)
+
+        // 1000 Hz midrange is strongly attenuated
+        val midL = generateSine(1000f, sr, frames, 0.4f)
+        val midR = midL.copyOf()
+        dsp.processBlock(midL, midR, frames)
+        val midRms = rms(midL.copyOfRange(1024, frames))
+        assertTrue("Expected 1 kHz to be attenuated by SUB_OUT 120 Hz LPF, got RMS=$midRms", midRms < 0.02f)
     }
 }

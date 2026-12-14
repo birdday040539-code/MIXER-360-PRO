@@ -206,7 +206,10 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         globalAudioController.setGlobalEqEnabled(
             enabled = enabled,
             peq = state.parametricEq,
-            geq = state.graphicEq
+            geq = state.graphicEq,
+            fxSlots = state.fxSlots,
+            master = state.masterMixer,
+            dspConfig = state.dspConfig
         )
     }
 
@@ -507,7 +510,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun extractYoutubeVideoId(input: String): String? {
         val trimmed = input.trim()
         if (trimmed.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) return trimmed
-        val regex = Regex("(?:v=|/embed/|youtu\\.be/|/shorts/)([a-zA-Z0-9_-]{11})")
+        val regex = Regex("(?:v=|/embed/|youtu\\.be/|/shorts/|/live/)([a-zA-Z0-9_-]{11})")
         return regex.find(trimmed)?.groupValues?.get(1)
     }
 
@@ -593,7 +596,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateParametricEqState(params: ParametricEqParameters) {
         _uiState.update { it.copy(parametricEq = params) }
         viewModelScope.launch { audioEngine.applyParametricEq(params) }
-        globalAudioController.syncConsoleEq(params, _uiState.value.graphicEq)
+        val s = _uiState.value
+        globalAudioController.syncConsoleState(
+            peq = params,
+            geq = s.graphicEq,
+            fxSlots = s.fxSlots,
+            master = s.masterMixer,
+            dspConfig = s.dspConfig
+        )
         scheduleConsolePersist()
     }
 
@@ -640,7 +650,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateGraphicEqState(params: GraphicEqParameters) {
         _uiState.update { it.copy(graphicEq = params) }
         viewModelScope.launch { audioEngine.applyGraphicEq(params) }
-        globalAudioController.syncConsoleEq(_uiState.value.parametricEq, params)
+        val s = _uiState.value
+        globalAudioController.syncConsoleState(
+            peq = s.parametricEq,
+            geq = params,
+            fxSlots = s.fxSlots,
+            master = s.masterMixer,
+            dspConfig = s.dspConfig
+        )
         scheduleConsolePersist()
     }
 
@@ -780,6 +797,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         val updatedList = slots.toMutableList().apply { this[slotIndex] = updatedSlot }
         _uiState.update { it.copy(fxSlots = updatedList) }
         viewModelScope.launch { audioEngine.applyFxSlot(updatedSlot) }
+        val s = _uiState.value
+        globalAudioController.syncConsoleState(
+            peq = s.parametricEq,
+            geq = s.graphicEq,
+            fxSlots = updatedList,
+            master = s.masterMixer,
+            dspConfig = s.dspConfig
+        )
         scheduleConsolePersist()
     }
 
@@ -803,6 +828,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         val updated = transform(_uiState.value.masterMixer)
         _uiState.update { it.copy(masterMixer = updated) }
         viewModelScope.launch { audioEngine.applyMasterMixer(updated) }
+        val s = _uiState.value
+        globalAudioController.syncConsoleState(
+            peq = s.parametricEq,
+            geq = s.graphicEq,
+            fxSlots = s.fxSlots,
+            master = updated,
+            dspConfig = s.dspConfig
+        )
         scheduleConsolePersist()
     }
 
@@ -921,14 +954,26 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             repository.saveDspConfiguration(updated)
             audioEngine.applyDspConfiguration(updated)
         }
+        val s = _uiState.value
+        globalAudioController.syncConsoleState(
+            peq = s.parametricEq,
+            geq = s.graphicEq,
+            fxSlots = s.fxSlots,
+            master = s.masterMixer,
+            dspConfig = updated
+        )
         scheduleConsolePersist()
     }
 
     fun updateUiSettings(transform: (UiSettings) -> UiSettings) {
-        val updated = transform(_uiState.value.uiSettings)
+        val previous = _uiState.value.uiSettings
+        val updated = transform(previous)
         _uiState.update { it.copy(uiSettings = updated) }
         viewModelScope.launch {
             repository.saveUiSettings(updated)
+        }
+        if (updated.meterPeakHold != previous.meterPeakHold) {
+            updateAnalyzerConfig(_uiState.value.analyzerConfig.copy(peakHoldEnabled = updated.meterPeakHold))
         }
     }
 
@@ -962,7 +1007,13 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.applyGraphicEq(payload.graphicEq)
         audioEngine.applyAllFxSlots(slots)
         audioEngine.applyMasterMixer(payload.masterMixer)
-        globalAudioController.syncConsoleEq(payload.parametricEq, payload.graphicEq)
+        globalAudioController.syncConsoleState(
+            peq = payload.parametricEq,
+            geq = payload.graphicEq,
+            fxSlots = slots,
+            master = payload.masterMixer,
+            dspConfig = payload.dspConfig
+        )
         if (persist) {
             repository.saveDspConfiguration(payload.dspConfig)
             repository.persistActiveConsoleSnapshot(payload)

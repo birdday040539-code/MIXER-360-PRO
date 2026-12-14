@@ -175,6 +175,7 @@ fun GraphicEqScreen(
                                     label = labels[idx],
                                     gainDb = gain,
                                     enabled = !geq.bypassed,
+                                    showDbReadout = uiState.uiSettings.showDbReadouts,
                                     onGainChange = { onBandGainChange(idx, it) },
                                     modifier = Modifier
                                         .weight(1f)
@@ -192,7 +193,12 @@ fun GraphicEqScreen(
                             .fillMaxSize()
                             .padding(10.dp)
                     ) {
-                        val adaptiveFaderHeight = (maxHeight - 54.dp).coerceIn(110.dp, 220.dp)
+                        val baseFaderHeight = (maxHeight - 54.dp).coerceIn(110.dp, 220.dp)
+                        val adaptiveFaderHeight = if (uiState.uiSettings.compactFaders) {
+                            (baseFaderHeight * 0.78f).coerceAtLeast(96.dp)
+                        } else {
+                            baseFaderHeight
+                        }
                         Row(
                             modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically
@@ -204,7 +210,7 @@ fun GraphicEqScreen(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (uiState.uiSettings.compactFaders) 3.dp else 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 geq.bandGainsDb.forEachIndexed { idx, gain ->
@@ -223,6 +229,7 @@ fun GraphicEqScreen(
                                         faderHeight = adaptiveFaderHeight,
                                         accentColor = bandColor,
                                         enabled = !geq.bypassed,
+                                        showValueText = uiState.uiSettings.showDbReadouts,
                                         testTag = "geq_band_$idx"
                                     )
                                 }
@@ -302,6 +309,7 @@ private fun CompactLandscapeBandSlider(
     label: String,
     gainDb: Float,
     enabled: Boolean,
+    showDbReadout: Boolean = true,
     onGainChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -319,13 +327,15 @@ private fun CompactLandscapeBandSlider(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = String.format(java.util.Locale.US, "%+.0f", gainDb),
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 8.sp,
-            color = if (abs(gainDb) >= 0.5f) activeColor else TextMuted,
-            maxLines = 1
-        )
+        if (showDbReadout) {
+            Text(
+                text = String.format(java.util.Locale.US, "%+.0f", gainDb),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 8.sp,
+                color = if (abs(gainDb) >= 0.5f) activeColor else TextMuted,
+                maxLines = 1
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)

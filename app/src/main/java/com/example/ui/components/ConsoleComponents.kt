@@ -225,7 +225,7 @@ fun StudioRotaryKnob(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     accentColor: Color = SignalCyan,
-    knobSize: Dp = 54.dp,
+    knobSize: Dp = 60.dp,
     enabled: Boolean = true,
     testTag: String? = null
 ) {
@@ -267,7 +267,7 @@ fun StudioRotaryKnob(
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            val delta = (-dragAmount.y + dragAmount.x * 0.5f) / 180f
+                            val delta = (-dragAmount.y + dragAmount.x * 0.5f) / 140f
                             dragNormalized = (dragNormalized + delta).coerceIn(0f, 1f)
                             val newVal = valueRange.start + dragNormalized * span
                             currentOnChange(newVal)
@@ -369,6 +369,7 @@ fun VerticalStudioFader(
     accentColor: Color = SignalCyan,
     enabled: Boolean = true,
     showUnityMarker: Boolean = true,
+    showValueText: Boolean = true,
     testTag: String? = null
 ) {
     val currentVal by rememberUpdatedState(value)
@@ -383,15 +384,17 @@ fun VerticalStudioFader(
             .semantics { contentDescription = "$label $valueText" },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = valueText,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
-            color = if (enabled) accentColor else TextMuted,
-            maxLines = 1
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        if (showValueText) {
+            Text(
+                text = valueText,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                color = if (enabled) accentColor else TextMuted,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         Box(
             modifier = Modifier
                 .width(44.dp)

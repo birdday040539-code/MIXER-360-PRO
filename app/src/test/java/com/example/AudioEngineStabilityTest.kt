@@ -8,15 +8,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.audio.engine.AndroidAudioDspEngine
 import com.example.audio.engine.AudioOutputSink
 import com.example.audio.engine.AudioOutputSinkFactory
+import com.example.audio.engine.FxLibrary
 import com.example.audio.engine.GlobalAudioEffectController
 import com.example.audio.engine.GlobalEqState
+import com.example.audio.engine.SessionAudioEffectFactory
+import com.example.audio.engine.SessionAudioEffectHandle
 import com.example.audio.engine.SessionEqualizerFactory
 import com.example.audio.engine.SessionEqualizerHandle
 import com.example.audio.engine.convertFloatToPcm16
 import com.example.audio.models.AudioTrack
 import com.example.audio.models.DspConfiguration
 import com.example.audio.models.EngineConnectionState
+import com.example.audio.models.FxSlotParameters
 import com.example.audio.models.GraphicEqParameters
+import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.ParametricEqParameters
 import com.example.audio.models.SignalGeneratorMode
 import kotlinx.coroutines.test.runTest
@@ -320,5 +325,84 @@ class AudioEngineStabilityTest {
         assertEquals(EngineConnectionState.CONNECTED, engine.engineStatus.value.connectionState)
 
         engine.release()
+    }
+
+    @Test
+    fun globalAudioEffectController_syncConsoleStateAppliesMasterGainDynamicsInputGainAndEq() {
+        var controlGranted = false
+        var effectEnabled = false
+        var syncCalls = 0
+        var lastMasterVolDb = 0f
+        var lastInputGainDb = 0f
+        var lastFxSlotsCount = 0
+        var controlListener: ((Boolean) -> Unit)? = null
+
+        val fakeDynamicsHandle = object : SessionAudioEffectHandle {
+            override val backendLabel: String = "31-Band EQ + Comp + Limiter + Gain"
+            override val bandCount: Int = 31
+            override fun hasControl(): Boolean = controlGranted
+            override fun getEnabled(): Boolean = effectEnabled
+            override fun setEnabled(enabled: Boolean): Int {
+                effectEnabled = enabled
+                return AudioEffect.SUCCESS
+            }
+
+            override fun applyConsoleState(
+                peq: ParametricEqParameters,
+                geq: GraphicEqParameters,
+                fxSlots: List<FxSlotParameters>,
+                master: MasterMixerParameters,
+                dspConfig: DspConfiguration
+            ) {
+                syncCalls++
+                lastMasterVolDb = master.masterVolumeDb
+                lastInputGainDb = dspConfig.inputGainDb
+                lastFxSlotsCount = fxSlots.size
+            }
+
+            override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) {
+                controlListener = listener
+            }
+
+            override fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit) {}
+            override fun release() {
+                effectEnabled = false
+            }
+        }
+
+        val controller = GlobalAudioEffectController(SessionAudioEffectFactory { fakeDynamicsHandle })
+        val slots = FxLibrary.createDefault8Slots()
+        controller.setGlobalEqEnabled(
+            enabled = true,
+            peq = ParametricEqParameters(),
+            geq = GraphicEqParameters(),
+            fxSlots = slots,
+            master = MasterMixerParameters(masterVolumeDb = -6f),
+            dspConfig = DspConfiguration(inputGainDb = 3f)
+        )
+
+        // While hasControl() == false, applyConsoleState must NOT be called and state must be NO_CONTROL
+        assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
+        assertEquals(0, syncCalls)
+
+        // Once control is granted, full console state applies automatically and subsequent syncs propagate
+        controlGranted = true
+        controlListener?.invoke(true)
+        assertEquals(GlobalEqState.CONTROL_ACTIVE, controller.snapshot.value.state)
+        assertEquals(31, controller.snapshot.value.bandCount)
+        assertEquals(1, syncCalls)
+        assertEquals(-6f, lastMasterVolDb, 0.01f)
+        assertEquals(3f, lastInputGainDb, 0.01f)
+        assertEquals(8, lastFxSlotsCount)
+
+        controller.syncConsoleState(
+            master = MasterMixerParameters(masterVolumeDb = -12f, muted = true),
+            dspConfig = DspConfiguration(inputGainDb = -4.5f)
+        )
+        assertEquals(2, syncCalls)
+        assertEquals(-12f, lastMasterVolDb, 0.01f)
+        assertEquals(-4.5f, lastInputGainDb, 0.01f)
+
+        controller.release()
     }
 }
