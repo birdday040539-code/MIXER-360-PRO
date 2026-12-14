@@ -400,8 +400,8 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                     l = surroundL
                     r = surroundR
                 }
-                left[i] = (l * gainL * loudnessGain).coerceIn(-1f, 1f)
-                right[i] = (r * gainR * loudnessGain).coerceIn(-1f, 1f)
+                left[i] = l * gainL * loudnessGain
+                right[i] = r * gainR * loudnessGain
             }
 
             if (outputBus == OutputBus.SUB_OUT) {
@@ -430,6 +430,11 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                     else masterLimGain * relCoeff + targetGain * (1f - relCoeff)
                 left[i] = (left[i] * masterLimGain).coerceIn(-ceiling, ceiling)
                 right[i] = (right[i] * masterLimGain).coerceIn(-ceiling, ceiling)
+            }
+        } else {
+            for (i in 0 until frames) {
+                left[i] = left[i].coerceIn(-1f, 1f)
+                right[i] = right[i].coerceIn(-1f, 1f)
             }
         }
     }
