@@ -374,4 +374,36 @@ class DspAndFftTest {
         dsp.processBlock(lMono, rMono, frames)
         assertEquals(rms(lMono), rms(rMono), 1e-4f)
     }
+    @Test
+    fun dspProcessor_all31GraphicEqBandsAffectTheirCenterFrequencies() {
+        val sr = 48000
+        val frames = 8192
+        val frequencies = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
+        assertEquals(31, frequencies.size)
+
+        frequencies.forEachIndexed { bandIndex, centerHz ->
+            val dsp = RealTimeDspProcessor(sr)
+            dsp.updateFxSlots(emptyList())
+            dsp.updateMasterMixer(
+                MasterMixerParameters(
+                    compressor = MasterCompressorParams(enabled = false),
+                    limiter = MasterLimiterParams(enabled = false)
+                )
+            )
+            val gains = MutableList(31) { 0f }.apply { this[bandIndex] = 6f }
+            dsp.updateGraphicEq(GraphicEqParameters(bypassed = false, bandGainsDb = gains))
+
+            val dry = generateSine(centerHz, sr, frames, 0.15f)
+            val left = dry.copyOf()
+            val right = dry.copyOf()
+            dsp.processBlock(left, right, frames)
+            val dryRms = rms(dry.copyOfRange(2048, frames))
+            val wetRms = rms(left.copyOfRange(2048, frames))
+            assertTrue(
+                "GEQ band $bandIndex at ${centerHz}Hz did not boost its test tone: dry=$dryRms wet=$wetRms",
+                wetRms > dryRms * 1.35f
+            )
+        }
+    }
+
 }
