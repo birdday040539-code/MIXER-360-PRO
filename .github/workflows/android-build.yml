@@ -28,6 +28,20 @@ jobs:
         continue-on-error: true
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
+      - name: Generate CI Debug Keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --console=plain
 
@@ -36,6 +50,7 @@ jobs:
         with:
           name: mixer360-pro-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
       - name: Report Unit Test Failures
         if: always() && steps.unit_tests.outcome == 'failure'
