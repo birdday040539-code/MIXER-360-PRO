@@ -177,7 +177,9 @@ class AndroidComprehensiveAudioEffectHandle(
 
     private val hardwareEq: Equalizer? = runCatching { Equalizer(priority, sessionId) }.getOrNull()
     private val bassBoost: BassBoost? = null
-    private val virtualizer: Virtualizer? = null
+    // Virtualizer is a separate Android effect; unlike bass/loudness (already mapped
+    // into DynamicsProcessing), it is not duplicated by the 31-band DSP path.
+    private val virtualizer: Virtualizer? = runCatching { Virtualizer(priority, sessionId) }.getOrNull()
     private val loudness: LoudnessEnhancer? = null
     // Prefer Android's 31-band DynamicsProcessing when the platform supports it.
     // Fall back to the device hardware Equalizer on older/unsupported devices.
