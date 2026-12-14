@@ -193,6 +193,29 @@ class DspAndFftTest {
     }
 
     @Test
+    fun dspProcessor_masterLimiterActsAfterMasterVolumeBoost() {
+        val sr = 48000
+        val frames = 4096
+        val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                masterVolumeDb = 10f,
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = true, ceilingDb = -6f, releaseMs = 50f)
+            )
+        )
+        val input = generateSine(440f, sr, frames, 0.8f)
+        val left = input.copyOf()
+        val right = input.copyOf()
+        dsp.processBlock(left, right, frames)
+        val peak = left.maxOf { abs(it) }
+        assertTrue("Limiter must cap the post-fader output at -6 dBFS, peak=$peak", peak <= 0.51f)
+        assertTrue("Limiter must preserve a usable output signal", rms(left) > 0.20f)
+        assertTrue(left.all { it.isFinite() } && right.all { it.isFinite() })
+    }
+
+    @Test
     fun dspProcessor_fxSendReturnRepeatedBlocksUseReusedScratchBuffersCleanly() {
         val sr = 48000
         val frames = 1024
