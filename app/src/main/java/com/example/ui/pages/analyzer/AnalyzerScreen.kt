@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.models.AnalyzerConfig
+import com.example.audio.models.วิเคราะห์เสียงConfig
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
@@ -57,10 +57,10 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun AnalyzerScreen(
+fun วิเคราะห์เสียงScreen(
     uiState: MixerUiState,
-    onUpdateConfig: (AnalyzerConfig) -> Unit,
-    onResetClips: () -> Unit,
+    onUpdateConfig: (วิเคราะห์เสียงConfig) -> Unit,
+    onรีเซ็ตClips: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.analyzerSnapshot
@@ -76,12 +76,12 @@ fun AnalyzerScreen(
         // Signal Status Banner (Honest Build 001 Waiting State)
         item {
             StudioModuleCard(
-                title = "07 REAL-TIME AUDIO ANALYZER",
-                subtitle = "Spectrum • 31-Band RTA • Peak/RMS • Stereo & Phase Scope",
+                title = "07 REAL-TIME AUDIO วิเคราะห์",
+                subtitle = "สเปกตรัม • RTA 31 แบนด์ • Peak/RMS • สเตอริโอและเฟส",
                 accentColor = if (snap.hasAudioSignal) SignalEmerald else SignalAmber,
                 headerAction = {
                     LedStatusPill(
-                        label = if (snap.hasAudioSignal) "SIGNAL LOCKED" else "WAITING FOR INPUT",
+                        label = if (snap.hasAudioSignal) "ล็อกสัญญาณแล้ว" else "กำลังรอสัญญาณเข้า",
                         ledColor = if (snap.hasAudioSignal) SignalEmerald else SignalAmber
                     )
                 }
@@ -101,7 +101,7 @@ fun AnalyzerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SensorsOff,
-                            contentDescription = "Audio input status",
+                            contentDescription = "สถานะสัญญาณเสียงเข้า",
                             tint = if (snap.hasAudioSignal) SignalEmerald else SignalAmber,
                             modifier = Modifier.size(22.dp)
                         )
@@ -125,10 +125,10 @@ fun AnalyzerScreen(
             }
         }
 
-        // Spectrum Analyzer & RTA Grid
+        // Spectrum วิเคราะห์เสียง & RTA Grid
         item {
             StudioModuleCard(
-                title = "SPECTRUM ANALYZER & 1/3 OCTAVE RTA",
+                title = "SPECTRUM วิเคราะห์ & 1/3 OCTAVE RTA",
                 subtitle = "20 Hz – 20 kHz • 0 to ${cfg.dbRangeFloor.toInt()} dBFS",
                 accentColor = SignalCyan
             ) {
@@ -172,7 +172,7 @@ fun AnalyzerScreen(
 
                     if (!snap.hasAudioSignal) {
                         Text(
-                            text = "WAITING FOR AUDIO INPUT\nConnect C++ / Oboe DSP Pipeline (Build 002)",
+                            text = "กำลังรอสัญญาณเสียงเข้า\nเชื่อมต่อระบบ DSP C++ / Oboe (รุ่น 002)",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = TextMuted,
@@ -187,27 +187,27 @@ fun AnalyzerScreen(
         // Peak, RMS & Clipping Indicator
         item {
             StudioModuleCard(
-                title = "PEAK / RMS METERS & CLIPPING",
+                title = "มิเตอร์ Peak / RMS และสัญญาณแตก",
                 subtitle = "Peak Hold: ${if (cfg.peakHoldEnabled) "ON" else "OFF"}",
                 accentColor = SignalEmerald,
                 headerAction = {
                     OutlinedButton(
-                        onClick = onResetClips,
+                        onClick = onรีเซ็ตClips,
                         border = BorderStroke(1.dp, StudioBorder),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Reset Clip", fontSize = 11.sp, color = SignalCoral)
+                        Text("รีเซ็ต Clip", fontSize = 11.sp, color = SignalCoral)
                     }
                 }
             ) {
-                Text("PEAK METER", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("มิเตอร์ Peak", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(4.dp))
                 StudioLevelMeterBar(channelLabel = "PK L", levelDb = snap.peakLeftDb, clipped = snap.clippedLeft)
                 Spacer(modifier = Modifier.height(6.dp))
                 StudioLevelMeterBar(channelLabel = "PK R", levelDb = snap.peakRightDb, clipped = snap.clippedRight)
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("RMS METER", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("มิเตอร์ RMS", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(4.dp))
                 StudioLevelMeterBar(channelLabel = "RM L", levelDb = snap.rmsLeftDb, clipped = false)
                 Spacer(modifier = Modifier.height(6.dp))
@@ -227,8 +227,8 @@ fun AnalyzerScreen(
         // Stereo Correlation & Phase Goniometer Display
         item {
             StudioModuleCard(
-                title = "STEREO METER & PHASE DISPLAY",
-                subtitle = "Correlation (-1 Out of Phase ... +1 Mono) & Lissajous Scope",
+                title = "มิเตอร์สเตอริโอและการแสดงเฟส",
+                subtitle = "ความสัมพันธ์เฟส (-1 กลับเฟส ... +1 โมโน) และกราฟ Lissajous",
                 accentColor = SignalCyan
             ) {
                 // Stereo correlation bar
@@ -296,7 +296,7 @@ fun AnalyzerScreen(
                         drawLine(StudioBorder.copy(alpha = 0.35f), Offset(cx - r * 0.7f, cy + r * 0.7f), Offset(cx + r * 0.7f, cy - r * 0.7f), 1.dp.toPx())
                     }
                     Text(
-                        text = if (snap.hasAudioSignal) "L / R PHASE" else "PHASE SCOPE STANDBY",
+                        text = if (snap.hasAudioSignal) "เฟสซ้าย / ขวา" else "ระบบแสดงเฟสรอการเชื่อมต่อ",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
                         color = TextMuted,
@@ -306,14 +306,14 @@ fun AnalyzerScreen(
             }
         }
 
-        // Analyzer Configuration Controls
+        // วิเคราะห์เสียง Configuration Controls
         item {
             StudioModuleCard(
-                title = "ANALYZER DSP CONFIGURATION",
-                subtitle = "FFT Resolution, Peak Hold & Display Range",
+                title = "วิเคราะห์ DSP CONFIGUอัตราส่วนN",
+                subtitle = "ความละเอียด FFT, Peak Hold และช่วงการแสดงผล",
                 accentColor = SignalCyan
             ) {
-                Text("FFT SIZE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Text("ขนาด FFT", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1024, 2048, 4096, 8192).forEach { fft ->
@@ -328,13 +328,13 @@ fun AnalyzerScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ConsoleToggleChip(
-                        label = "PEAK HOLD",
+                        label = "ค้างค่าสูงสุด",
                         checked = cfg.peakHoldEnabled,
                         activeColor = SignalEmerald,
                         onClick = { onUpdateConfig(cfg.copy(peakHoldEnabled = !cfg.peakHoldEnabled)) }
                     )
                     ConsoleToggleChip(
-                        label = "RTA OVERLAY",
+                        label = "แสดง RTA ซ้อน",
                         checked = cfg.showRtaOverlay,
                         activeColor = SignalCyan,
                         onClick = { onUpdateConfig(cfg.copy(showRtaOverlay = !cfg.showRtaOverlay)) }
