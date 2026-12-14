@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.แก้ไข
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,9 +69,9 @@ fun FxRackScreen(
     uiState: MixerUiState,
     onToggleSlotEnabled: (Int) -> Unit,
     onToggleRoutingMode: (Int) -> Unit,
-    onChangeSlotชนิด: (Int, FxType) -> Unit,
+    onChangeSlotType: (Int, FxType) -> Unit,
     onUpdateSlotLevels: (Int, Float?, Float?, Float?, Float?, Float?) -> Unit,
-    onแก้ไขSlot: (Int) -> Unit,
+    onEditSlot: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var libraryDialogSlotIndex by remember { mutableStateOf<Int?>(null) }
@@ -91,12 +91,12 @@ fun FxRackScreen(
         ) {
             item {
                 StudioModuleCard(
-                    title = "05 HYBRID เอฟเฟกต์ (8 SLOTS)",
+                    title = "05 แร็กเอฟเฟกต์ไฮบริด (8 ช่อง)",
                     subtitle = "$activeCount / 8 ช่องที่เปิดใช้ • ระบบ Insert และ Send/Return",
                     accentColor = SignalViolet,
                     headerAction = {
                         LedStatusPill(
-                            label = "เอฟเฟกต์ LIBRARY: ${FxLibrary.algorithms.size} อัลกอริทึม",
+                            label = "คลังเอฟเฟกต์: ${FxLibrary.algorithms.size} อัลกอริทึม",
                             ledColor = SignalCyan
                         )
                     }
@@ -125,7 +125,7 @@ fun FxRackScreen(
                                 onUpdateLevels = { inp, out, wet, snd, ret ->
                                     onUpdateSlotLevels(slot.slotIndex, inp, out, wet, snd, ret)
                                 },
-                                onแก้ไข = { onแก้ไขSlot(slot.slotIndex) },
+                                onEdit = { onEditSlot(slot.slotIndex) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -144,7 +144,7 @@ fun FxRackScreen(
                         onUpdateLevels = { inp, out, wet, snd, ret ->
                             onUpdateSlotLevels(slot.slotIndex, inp, out, wet, snd, ret)
                         },
-                        onแก้ไข = { onแก้ไขSlot(slot.slotIndex) }
+                        onEdit = { onEditSlot(slot.slotIndex) }
                     )
                 }
             }
@@ -159,7 +159,7 @@ fun FxRackScreen(
                 containerColor = StudioRackSurface,
                 title = {
                     Text(
-                        text = "เอฟเฟกต์ Library • Slot ${slotIdx + 1}",
+                        text = "คลังเอฟเฟกต์ • ช่อง ${slotIdx + 1}",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary
                     )
@@ -229,7 +229,7 @@ private fun FxSlotCard(
     onToggleRouting: () -> Unit,
     onOpenLibrary: () -> Unit,
     onUpdateLevels: (Float?, Float?, Float?, Float?, Float?) -> Unit,
-    onแก้ไข: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = if (slot.enabled) SignalViolet else TextMuted
@@ -258,7 +258,7 @@ private fun FxSlotCard(
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            text = "เอฟเฟกต์ ${slot.slotIndex + 1}",
+                            text = "FX ${slot.slotIndex + 1}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -287,14 +287,14 @@ private fun FxSlotCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LedStatusPill(
-                        label = if (slot.enabled) "ON" else "ข้ามเอฟเฟกต์",
+                        label = if (slot.enabled) "ON" else "BYPASS",
                         ledColor = if (slot.enabled) SignalEmerald else SignalAmber,
                         isActive = true,
                         onClick = onToggleEnabled,
                         modifier = Modifier.testTag("fx_slot_enable_${slot.slotIndex}")
                     )
                     Button(
-                        onClick = onแก้ไข,
+                        onClick = onEdit,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SignalCyan.copy(alpha = 0.16f),
                             contentColor = SignalCyan
@@ -305,7 +305,7 @@ private fun FxSlotCard(
                             .height(34.dp)
                             .testTag("fx_slot_edit_${slot.slotIndex}")
                     ) {
-                        Icon(Icons.Default.แก้ไข, contentDescription = "แก้ไข เอฟเฟกต์", modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Edit, contentDescription = "แก้ไขเอฟเฟกต์", modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("แก้ไข", fontSize = 11.sp)
                     }
@@ -322,7 +322,7 @@ private fun FxSlotCard(
             ) {
                 ConsoleToggleChip(
                     label = slot.routingMode.label,
-                    checked = slot.routingMode == FxRoutingMode.ส่ง_รับกลับURN,
+                    checked = slot.routingMode == FxRoutingMode.SEND_RETURN,
                     activeColor = SignalAmber,
                     testTag = "fx_slot_mode_${slot.slotIndex}",
                     onClick = onToggleRouting
@@ -426,7 +426,7 @@ private fun RackParamSliderRow(
     label: String,
     valueText: String,
     value: Float,
-    range: ปิดdFloatingPointRange<Float>,
+    range: ClosedFloatingPointRange<Float>,
     enabled: Boolean,
     onValueChange: (Float) -> Unit
 ) {
