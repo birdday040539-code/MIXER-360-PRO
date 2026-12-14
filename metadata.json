@@ -1,0 +1,6 @@
+{
+  "name": "Mixer 360 Pro",
+  "description": "Mobile Digital Audio Studio UI Framework inspired by professional hardware mixing consoles with 9 integrated studio pages and DSP-ready interfaces.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
