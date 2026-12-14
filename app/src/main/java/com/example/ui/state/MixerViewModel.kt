@@ -613,9 +613,16 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- PAGE 04: GRAPHIC EQ 31-BAND ---
 
+    private fun normalizeGraphicEq(params: GraphicEqParameters): GraphicEqParameters {
+        val normalized = List(GraphicEqParameters.ISO_31_FREQUENCIES_HZ.size) { index ->
+            params.bandGainsDb.getOrNull(index)?.takeIf { it.isFinite() }?.coerceIn(-15f, 15f) ?: 0f
+        }
+        return params.copy(bandGainsDb = normalized)
+    }
+
     fun updateGraphicEqBand(index: Int, gainDb: Float) {
-        val current = _uiState.value.graphicEq
-        if (index !in current.bandGainsDb.indices) return
+        if (index !in GraphicEqParameters.ISO_31_FREQUENCIES_HZ.indices || !gainDb.isFinite()) return
+        val current = normalizeGraphicEq(_uiState.value.graphicEq)
         val updatedGains = current.bandGainsDb.toMutableList().apply {
             this[index] = gainDb.coerceIn(-15f, 15f)
         }
@@ -652,12 +659,13 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateGraphicEqState(params: GraphicEqParameters) {
-        _uiState.update { it.copy(graphicEq = params) }
-        viewModelScope.launch { audioEngine.applyGraphicEq(params) }
+        val normalized = normalizeGraphicEq(params)
+        _uiState.update { it.copy(graphicEq = normalized) }
+        viewModelScope.launch { audioEngine.applyGraphicEq(normalized) }
         val s = _uiState.value
         globalAudioController.syncConsoleState(
             peq = s.parametricEq,
-            geq = params,
+            geq = normalized,
             fxSlots = s.fxSlots,
             master = s.masterMixer,
             dspConfig = s.dspConfig
@@ -1043,12 +1051,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun applySnapshotToState(payload: ConsoleSnapshotPayload, persist: Boolean) {
         val slots = payload.fxSlots.ifEmpty { FxLibrary.createDefault8Slots() }
+        val normalizedGeq = normalizeGraphicEq(payload.graphicEq)
+        val normalizedPayload = payload.copy(graphicEq = normalizedGeq)
         _uiState.update {
             it.copy(
                 dspConfig = payload.dspConfig,
                 routing = payload.routing,
                 parametricEq = payload.parametricEq,
-                graphicEq = payload.graphicEq,
+                graphicEq = normalizedGeq,
                 fxSlots = slots,
                 masterMixer = payload.masterMixer
             )
@@ -1056,19 +1066,19 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.applyDspConfiguration(payload.dspConfig)
         audioEngine.applyAudioRouting(payload.routing)
         audioEngine.applyParametricEq(payload.parametricEq)
-        audioEngine.applyGraphicEq(payload.graphicEq)
+        audioEngine.applyGraphicEq(normalizedGeq)
         audioEngine.applyAllFxSlots(slots)
         audioEngine.applyMasterMixer(payload.masterMixer)
         globalAudioController.syncConsoleState(
             peq = payload.parametricEq,
-            geq = payload.graphicEq,
+            geq = normalizedGeq,
             fxSlots = slots,
             master = payload.masterMixer,
             dspConfig = payload.dspConfig
         )
         if (persist) {
             repository.saveDspConfiguration(payload.dspConfig)
-            repository.persistActiveConsoleSnapshot(payload)
+            repository.persistActiveConsoleSnapshot(normalizedPayload)
         }
     }
 
