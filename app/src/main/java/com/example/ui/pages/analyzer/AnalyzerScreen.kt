@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.models.วิเคราะห์เสียงConfig
+import com.example.audio.models.AnalyzerConfig
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
@@ -57,10 +57,10 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun วิเคราะห์เสียงScreen(
+fun AnalyzerScreen(
     uiState: MixerUiState,
-    onUpdateConfig: (วิเคราะห์เสียงConfig) -> Unit,
-    onรีเซ็ตClips: () -> Unit,
+    onUpdateConfig: (AnalyzerConfig) -> Unit,
+    onResetClips: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.analyzerSnapshot
@@ -76,7 +76,7 @@ fun วิเคราะห์เสียงScreen(
         // Signal Status Banner (Honest Build 001 Waiting State)
         item {
             StudioModuleCard(
-                title = "07 REAL-TIME AUDIO วิเคราะห์",
+                title = "07 เครื่องวิเคราะห์เสียงเรียลไทม์",
                 subtitle = "สเปกตรัม • RTA 31 แบนด์ • Peak/RMS • สเตอริโอและเฟส",
                 accentColor = if (snap.hasAudioSignal) SignalEmerald else SignalAmber,
                 headerAction = {
@@ -125,10 +125,10 @@ fun วิเคราะห์เสียงScreen(
             }
         }
 
-        // Spectrum วิเคราะห์เสียง & RTA Grid
+        // Spectrum Analyzer & RTA Grid
         item {
             StudioModuleCard(
-                title = "SPECTRUM วิเคราะห์ & 1/3 OCTAVE RTA",
+                title = "วิเคราะห์สเปกตรัมและ RTA 1/3 Octave",
                 subtitle = "20 Hz – 20 kHz • 0 to ${cfg.dbRangeFloor.toInt()} dBFS",
                 accentColor = SignalCyan
             ) {
@@ -192,11 +192,11 @@ fun วิเคราะห์เสียงScreen(
                 accentColor = SignalEmerald,
                 headerAction = {
                     OutlinedButton(
-                        onClick = onรีเซ็ตClips,
+                        onClick = onResetClips,
                         border = BorderStroke(1.dp, StudioBorder),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("รีเซ็ต Clip", fontSize = 11.sp, color = SignalCoral)
+                        Text("รีเซ็ตตัวบ่งชี้สัญญาณแตก", fontSize = 11.sp, color = SignalCoral)
                     }
                 }
             ) {
@@ -306,10 +306,10 @@ fun วิเคราะห์เสียงScreen(
             }
         }
 
-        // วิเคราะห์เสียง Configuration Controls
+        // Analyzer Configuration Controls
         item {
             StudioModuleCard(
-                title = "วิเคราะห์ DSP CONFIGUอัตราส่วนN",
+                title = "ตั้งค่าระบบวิเคราะห์เสียง",
                 subtitle = "ความละเอียด FFT, Peak Hold และช่วงการแสดงผล",
                 accentColor = SignalCyan
             ) {
