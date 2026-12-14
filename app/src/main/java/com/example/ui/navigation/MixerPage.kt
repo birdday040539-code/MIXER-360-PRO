@@ -19,15 +19,15 @@ enum class MixerPage(
     val fullTitle: String,
     val icon: ImageVector
 ) {
-    DASHBOARD(1, "page_01_dashboard", "หน้าหลัก", "01 หน้าหลัก", Icons.Default.Dashboard),
-    MUSIC_เครื่องเล่น(2, "page_02_music_player", "เครื่องเล่น", "02 เครื่องเล่นเพลง", Icons.Default.LibraryMusic),
-    PARAMETRIC_อีควอไลเซอร์(3, "page_03_parametric_eq", "พารา อีควอไลเซอร์", "03 อีควอไลเซอร์พาราเมตริก", Icons.Default.GraphicEq),
-    GRAPHIC_อีควอไลเซอร์(4, "page_04_graphic_eq", "กราฟิก อีควอไลเซอร์", "04 อีควอไลเซอร์ 31 แบนด์", Icons.Default.Equalizer),
-    เอฟเฟกต์_RACK(5, "page_05_fx_rack", "เอฟเฟกต์", "05 แร็กเอฟเฟกต์ 8 ช่อง", Icons.Default.Tune),
-    เอฟเฟกต์_EDITOR(6, "page_06_fx_editor", "ตั้งค่า เอฟเฟกต์", "06 ตั้งค่าเอฟเฟกต์", Icons.Default.AutoFixHigh),
-    วิเคราะห์(7, "page_07_analyzer", "วิเคราะห์", "07 วิเคราะห์เสียง", Icons.Default.Analytics),
-    มาสเตอร์_MIXER(8, "page_08_master_mixer", "มาสเตอร์", "08 มิกเซอร์หลัก", Icons.Default.VolumeUp),
-    ตั้งค่า_SETTINGS(9, "page_09_presets_settings", "ตั้งค่า", "09 พรีเซ็ตและตั้งค่า", Icons.Default.Settings);
+    DASHBOARD(1, "page_01_dashboard", "HOME", "01 หน้าหลัก", Icons.Default.Dashboard),
+    MUSIC_PLAYER(2, "page_02_music_player", "PLAYER", "02 เครื่องเล่นเพลง", Icons.Default.LibraryMusic),
+    PARAMETRIC_EQ(3, "page_03_parametric_eq", "PEQ", "03 พารา EQ", Icons.Default.GraphicEq),
+    GRAPHIC_EQ(4, "page_04_graphic_eq", "GEQ", "04 กราฟิก EQ 31", Icons.Default.Equalizer),
+    FX_RACK(5, "page_05_fx_rack", "FX RACK", "05 แร็กเอฟเฟกต์", Icons.Default.Tune),
+    FX_EDITOR(6, "page_06_fx_editor", "FX EDIT", "06 ตั้งค่าเอฟเฟกต์", Icons.Default.AutoFixHigh),
+    ANALYZER(7, "page_07_analyzer", "ANALYZER", "07 วิเคราะห์เสียง", Icons.Default.Analytics),
+    MASTER_MIXER(8, "page_08_master_mixer", "MASTER", "08 มิกเซอร์หลัก", Icons.Default.VolumeUp),
+    PRESETS_SETTINGS(9, "page_09_presets_settings", "PRESETS", "09 พรีเซ็ตและตั้งค่า", Icons.Default.Settings);
 
     companion object {
         fun fromIndex(index: Int): MixerPage = entries.getOrElse(index) { DASHBOARD }
@@ -35,9 +35,9 @@ enum class MixerPage(
 }
 
 enum class BottomNavGroup(val label: String, val primaryPage: MixerPage) {
-    หน้าหลัก("หน้าหลัก", MixerPage.DASHBOARD),
-    เครื่องเล่น("เพลง", MixerPage.MUSIC_เครื่องเล่น),
-    อีควอไลเซอร์("อีควอไลเซอร์", MixerPage.PARAMETRIC_อีควอไลเซอร์),
-    เอฟเฟกต์("เอฟเฟกต์", MixerPage.เอฟเฟกต์_RACK),
-    CONSOLE("มิกเซอร์", MixerPage.มาสเตอร์_MIXER)
+    HOME("หน้าหลัก", MixerPage.DASHBOARD),
+    PLAYER("เครื่องเล่น", MixerPage.MUSIC_PLAYER),
+    EQ("EQ", MixerPage.PARAMETRIC_EQ),
+    FX("FX", MixerPage.FX_RACK),
+    CONSOLE("มิกเซอร์", MixerPage.MASTER_MIXER)
 }
