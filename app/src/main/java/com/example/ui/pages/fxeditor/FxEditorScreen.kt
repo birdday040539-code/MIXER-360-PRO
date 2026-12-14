@@ -53,17 +53,17 @@ import com.example.ui.theme.TextSecondary
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FxEditorScreen(
+fun Fxแก้ไขorScreen(
     uiState: MixerUiState,
     onSelectSlot: (Int) -> Unit,
-    onChangeFxType: (Int, FxType) -> Unit,
+    onChangeFxชนิด: (Int, FxType) -> Unit,
     onToggleEnabled: (Int) -> Unit,
     onUpdateParam: (Int, String, Float) -> Unit,
     onUpdateLevels: (Int, Float?, Float?, Float?, Float?) -> Unit,
     onSwitchBank: (Int, String) -> Unit,
     onCopyActiveBank: (Int) -> Unit,
-    onApplyPreset: (Int, String) -> Unit,
-    onResetSlot: (Int) -> Unit,
+    onApplyพรีเซ็ต: (Int, String) -> Unit,
+    onรีเซ็ตSlot: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val slotIdx = uiState.selectedFxSlotIndex.coerceIn(0, uiState.fxSlots.lastIndex)
@@ -79,7 +79,7 @@ fun FxEditorScreen(
             .testTag("page_06_fx_editor"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Slot selector strip (FX 1..8)
+        // Slot selector strip (เอฟเฟกต์ 1..8)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -100,7 +100,7 @@ fun FxEditorScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "FX ${s.slotIndex + 1}",
+                            text = "เอฟเฟกต์ ${s.slotIndex + 1}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -116,26 +116,26 @@ fun FxEditorScreen(
             }
         }
 
-        // FX Title, Bypass, Reset, A/B Compare
+        // เอฟเฟกต์ Title, Bypass, รีเซ็ต, A/B Compare
         StudioModuleCard(
-            title = "06 FX EDITOR • SLOT ${slotIdx + 1}: ${slot.fxType.displayName}",
-            subtitle = "${spec.dspModuleId} • ${slot.routingMode.label} • Preset: ${slot.activePresetName}",
+            title = "06 ตั้งค่า เอฟเฟกต์OR • SLOT ${slotIdx + 1}: ${slot.fxType.displayName}",
+            subtitle = "${spec.dspModuleId} • ${slot.routingMode.label} • พรีเซ็ต: ${slot.activePresetName}",
             accentColor = if (slot.enabled) SignalViolet else SignalAmber,
             headerAction = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LedStatusPill(
-                        label = if (slot.enabled) "ACTIVE" else "BYPASSED",
+                        label = if (slot.enabled) "เปิดใช้งาน" else "ข้ามเอฟเฟกต์ED",
                         ledColor = if (slot.enabled) SignalEmerald else SignalAmber,
                         onClick = { onToggleEnabled(slotIdx) },
                         modifier = Modifier.testTag("fx_editor_bypass_btn")
                     )
                     OutlinedButton(
-                        onClick = { onResetSlot(slotIdx) },
+                        onClick = { onรีเซ็ตSlot(slotIdx) },
                         border = BorderStroke(1.dp, StudioBorder),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("fx_editor_reset_btn")
                     ) {
-                        Text("Reset", fontSize = 11.sp, color = TextPrimary)
+                        Text("รีเซ็ต", fontSize = 11.sp, color = TextPrimary)
                     }
                 }
             }
@@ -148,14 +148,14 @@ fun FxEditorScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ConsoleToggleChip(
-                        label = "BANK A",
+                        label = "ชุด A",
                         checked = slot.activeBank == "A",
                         activeColor = SignalCyan,
                         testTag = "fx_editor_bank_a",
                         onClick = { onSwitchBank(slotIdx, "A") }
                     )
                     ConsoleToggleChip(
-                        label = "BANK B",
+                        label = "ชุด B",
                         checked = slot.activeBank == "B",
                         activeColor = SignalAmber,
                         testTag = "fx_editor_bank_b",
@@ -177,9 +177,9 @@ fun FxEditorScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // FX Type Switcher (swaps parameter controls dynamically)
+            // เอฟเฟกต์ Type Switcher (swaps parameter controls dynamically)
             Text(
-                text = "FX ALGORITHM TYPE",
+                text = "เอฟเฟกต์ ALGORITHM TYPE",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 10.sp,
                 color = TextSecondary
@@ -204,9 +204,9 @@ fun FxEditorScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // FX Type Presets
+            // เอฟเฟกต์ Type Presets
             Text(
-                text = "ALGORITHM PRESETS",
+                text = "ALGORITHM ตั้งค่า",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 10.sp,
                 color = TextSecondary
@@ -231,8 +231,8 @@ fun FxEditorScreen(
 
         // Dynamic Algorithm Parameter Controls
         StudioModuleCard(
-            title = "${slot.fxType.displayName.uppercase()} PARAMETERS",
-            subtitle = "Double-tap rotary encoders to reset individual parameter",
+            title = "${slot.fxType.displayName.uppercase()} พารามิเตอร์",
+            subtitle = "แตะปุ่มหมุนสองครั้งเพื่อตั้งค่าพารามิเตอร์นั้นใหม่",
             accentColor = SignalCyan
         ) {
             FlowRow(
@@ -257,7 +257,7 @@ fun FxEditorScreen(
                                 Text(pDef.label, color = TextPrimary, fontSize = 13.sp)
                                 Switch(
                                     checked = currentValue >= 0.5f,
-                                    onCheckedChange = { checked ->
+                                    onตรวจสอบedChange = { checked ->
                                         onUpdateParam(slotIdx, pDef.key, if (checked) 1f else 0f)
                                     },
                                     colors = SwitchDefaults.colors(
@@ -286,35 +286,35 @@ fun FxEditorScreen(
             }
         }
 
-        // Master I/O, Wet/Dry, Mix Stage
+        // มิกเซอร์ I/O, Wet/Dry, Mix Stage
         StudioModuleCard(
-            title = "INPUT / OUTPUT & WET / DRY MIX",
-            subtitle = "Slot Gain Staging & Parallel Mix",
+            title = "INPUT / OUTPUT & เอฟเฟกต์ / เสียงต้นฉบับ MIX",
+            subtitle = "ระดับเกนและการผสมสัญญาณแบบขนาน",
             accentColor = SignalEmerald
         ) {
-            EditorLevelSlider(
-                label = "WET / DRY",
+            แก้ไขorLevelSlider(
+                label = "เอฟเฟกต์ / เสียงต้นฉบับ",
                 valueText = "${slot.wetDryPercent.toInt()}%",
                 value = slot.wetDryPercent,
                 range = 0f..100f,
                 onValueChange = { onUpdateLevels(slotIdx, null, null, it, null) }
             )
-            EditorLevelSlider(
-                label = "MIX LEVEL",
+            แก้ไขorLevelSlider(
+                label = "ระดับมิกซ์",
                 valueText = "${slot.mixPercent.toInt()}%",
                 value = slot.mixPercent,
                 range = 0f..100f,
                 onValueChange = { onUpdateLevels(slotIdx, null, null, null, it) }
             )
-            EditorLevelSlider(
-                label = "INPUT GAIN",
+            แก้ไขorLevelSlider(
+                label = "INPUT เกน",
                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.inputLevelDb),
                 value = slot.inputLevelDb,
                 range = -24f..12f,
                 onValueChange = { onUpdateLevels(slotIdx, it, null, null, null) }
             )
-            EditorLevelSlider(
-                label = "OUTPUT GAIN",
+            แก้ไขorLevelSlider(
+                label = "OUTPUT เกน",
                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.outputLevelDb),
                 value = slot.outputLevelDb,
                 range = -24f..12f,
@@ -325,11 +325,11 @@ fun FxEditorScreen(
 }
 
 @Composable
-private fun EditorLevelSlider(
+private fun แก้ไขorLevelSlider(
     label: String,
     valueText: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
+    range: ปิดdFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
