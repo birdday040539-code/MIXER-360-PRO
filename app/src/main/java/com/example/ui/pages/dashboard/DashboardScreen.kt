@@ -21,11 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +46,6 @@ import com.example.audio.models.BassEnhancerParams
 import com.example.audio.models.BassProfile
 import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.EqBandId
-import com.example.audio.models.PlayerSourceMode
 import com.example.audio.models.SignalGeneratorMode
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
@@ -94,7 +89,7 @@ fun DashboardScreen(
     onUpdateBassEnhancer: ((BassEnhancerParams) -> BassEnhancerParams) -> Unit,
     onApplyBassProfile: (BassProfile) -> Unit,
     onSelectStereoFocus: (String) -> Unit,
-    onTogglePlayPause: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val connState = uiState.engineStatus.connectionState
@@ -273,12 +268,12 @@ fun DashboardScreen(
                     GlobalEqState.OFF -> TextSecondary
                 }
                 StudioModuleCard(
-                    title = "ระบบเสียงภายนอก (SESSION 0 EQ)",
-                    subtitle = "Android AudioEffect • Separate from Local Float32 DSP (Device-Dependent)",
+                    title = "ระบบปรับแต่งเสียงภายนอก (YouTube, Spotify, ระบบเครื่อง)",
+                    subtitle = "Android AudioEffect System Hook (Session 0 & Media Apps)",
                     accentColor = gColor,
                     headerAction = {
                         LedStatusPill(
-                            label = if (gEq.hasControl && gEq.effectEnabled) "CONTROL OK" else gEq.state.name,
+                            label = if (gEq.hasControl && gEq.effectEnabled) "ควบคุมระบบสำเร็จ" else if (gEq.requestedEnabled) "กำลังเชื่อมต่อ" else "ปิดการทำงาน",
                             ledColor = gColor,
                             isActive = gEq.requestedEnabled
                         )
@@ -312,6 +307,21 @@ fun DashboardScreen(
                                 checkedTrackColor = gColor
                             ),
                             modifier = Modifier.testTag("global_eq_switch")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = StudioInsetWell,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, StudioBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "💡 เมื่อเปิดสวิตช์นี้ สามารถเปิดเพลงจาก YouTube หรือ Spotify แล้วปรับเสียง (EQ 30, เบสบูสต์, มิติ 3D, ความดัง) เสียงภายนอกจะเปลี่ยนตามทันที",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -390,40 +400,14 @@ fun DashboardScreen(
                 }
             }
 
-            // 5. CURRENT MUSIC & EQ STATUS
+            // 5. EQ STATUS
             item {
-                if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CurrentMusicCard(
-                            uiState = uiState,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onOpenPlayer = { onNavigate(MixerPage.AUDIO_EFFECTS) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        EqStatusCard(
-                            uiState = uiState,
-                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_EQ) },
-                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_EQ) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CurrentMusicCard(
-                            uiState = uiState,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onOpenPlayer = { onNavigate(MixerPage.AUDIO_EFFECTS) }
-                        )
-                        EqStatusCard(
-                            uiState = uiState,
-                            onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_EQ) },
-                            onOpenGeq = { onNavigate(MixerPage.GRAPHIC_EQ) }
-                        )
-                    }
-                }
+                EqStatusCard(
+                    uiState = uiState,
+                    onOpenPeq = { onNavigate(MixerPage.PARAMETRIC_EQ) },
+                    onOpenGeq = { onNavigate(MixerPage.GRAPHIC_EQ) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // 6. FX RACK MATRIX
@@ -837,86 +821,6 @@ private fun TelemetryReadoutBox(
     }
 }
 
-@Composable
-private fun CurrentMusicCard(
-    uiState: MixerUiState,
-    onTogglePlayPause: () -> Unit,
-    onOpenPlayer: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val player = uiState.musicPlayer
-    val track = player.currentTrack
-    StudioModuleCard(
-        title = "CURRENT MUSIC",
-        subtitle = player.playerSourceMode.label,
-        accentColor = SignalCyan,
-        modifier = modifier,
-        headerAction = {
-            OutlinedButton(
-                onClick = onOpenPlayer,
-                border = BorderStroke(1.dp, StudioBorder),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text("Player", fontSize = 11.sp, color = SignalCyan)
-            }
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
-                            !player.youtubeLoadedVideoId.isNullOrBlank() ->
-                            "YouTube ID: ${player.youtubeLoadedVideoId}"
-                        track != null -> track.title
-                        else -> "No Track Selected"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = when {
-                        player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED ->
-                            "Official YouTube Embed (No internal DSP)"
-                        track != null -> "${track.artist} • Queue: ${player.queue.size} track(s)"
-                        else -> "Open Music Player to add local audio files"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = if (track == null && player.playerSourceMode == PlayerSourceMode.LOCAL_LIBRARY) {
-                    onOpenPlayer
-                } else {
-                    onTogglePlayPause
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SignalCyan.copy(alpha = 0.18f),
-                    contentColor = SignalCyan
-                ),
-                border = BorderStroke(1.dp, SignalCyan.copy(alpha = 0.6f))
-            ) {
-                Icon(
-                    imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (player.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (track == null) "Load" else if (player.isPlaying) "Pause" else "Play", fontSize = 12.sp)
-            }
-        }
-    }
-}
 
 @Composable
 private fun EqStatusCard(

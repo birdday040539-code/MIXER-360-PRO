@@ -72,6 +72,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         refreshOutputDevices()
         observeFlows()
         loadInitialPersistedState()
+        toggleGlobalAudioEffect(true)
     }
 
     private fun observeFlows() {
