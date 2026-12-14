@@ -172,74 +172,82 @@ class AndroidComprehensiveAudioEffectHandle(
     val priority: Int = 1000
 ) : SessionAudioEffectHandle {
 
+    // Primary Audiophile Hardware EQ: low-latency, hardware-native IIR filterbank (zero smearing)
     private val hardwareEq: Equalizer? = runCatching { Equalizer(priority, sessionId) }.getOrNull()
     private val bassBoost: BassBoost? = runCatching { BassBoost(priority, sessionId) }.getOrNull()
     private val virtualizer: Virtualizer? = runCatching { Virtualizer(priority, sessionId) }.getOrNull()
     private val loudness: LoudnessEnhancer? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
         runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
     } else null
-    private val dynamics: DynamicsProcessing? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    // Fallback DynamicsProcessing ONLY if hardwareEq is absent on the device (prevents double-EQ and phase cancellation)
+    private val dynamics: DynamicsProcessing? = if (hardwareEq == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         runCatching { createDynamicsProcessingSafely(priority, sessionId) }.getOrNull()
     } else null
 
+    init {
+        // Guarantee sub-effects start strictly disabled so they never color audio or cause muffled hollow phase artifacts
+        runCatching { bassBoost?.enabled = false }
+        runCatching { virtualizer?.enabled = false }
+        runCatching { loudness?.enabled = false }
+        runCatching { dynamics?.enabled = false }
+    }
+
     override val backendLabel: String
         get() = buildString {
-            append("HW EQ (${hardwareEq?.numberOfBands ?: 5} แบนด์)")
-            if (bassBoost != null) append(" + เบสบูสต์")
-            if (virtualizer != null) append(" + 3D เซอร์ราวด์")
-            if (loudness != null) append(" + เพิ่มความดัง")
-            if (dynamics != null && runCatching { dynamics.hasControl() }.getOrDefault(false)) {
-                append(" + ไดนามิกส์ 31 แบนด์")
+            if (hardwareEq != null) {
+                append("ฮาร์ดแวร์ EQ (${hardwareEq.numberOfBands} แบนด์ ความคมชัดสูง)")
+            } else if (dynamics != null) {
+                append("ไดนามิกส์ 31 แบนด์ (Time-Domain)")
+            } else {
+                append("ระบบปรับแต่งเสียงภายนอก")
             }
+            if (bassBoost?.enabled == true) append(" + ซับเบส")
+            if (virtualizer?.enabled == true) append(" + 3D เซอร์ราวด์")
+            if (loudness?.enabled == true) append(" + เพิ่มความดัง")
         }
 
     override val bandCount: Int
-        get() = hardwareEq?.numberOfBands?.toInt() ?: 5
+        get() = hardwareEq?.numberOfBands?.toInt() ?: (if (dynamics != null) 31 else 5)
 
     override fun hasControl(): Boolean {
         val eqControl = hardwareEq?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val bbControl = bassBoost?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val virtControl = virtualizer?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        val loudControl = loudness?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
         val dynControl = dynamics?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
-        return eqControl || bbControl || virtControl || loudControl || dynControl
+        return eqControl || dynControl
     }
 
     override fun getEnabled(): Boolean {
         val eqEn = hardwareEq?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val bbEn = bassBoost?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val virtEn = virtualizer?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        val loudEn = loudness?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
         val dynEn = dynamics?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
-        return eqEn || bbEn || virtEn || loudEn || dynEn
+        return eqEn || dynEn
     }
 
     override fun setEnabled(enabled: Boolean): Int {
-        var successCount = 0
-        var lastCode = AudioEffect.ERROR
-
-        hardwareEq?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        bassBoost?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        virtualizer?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        loudness?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
-        }
-        dynamics?.let {
-            val code = runCatching { it.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
-            if (code == AudioEffect.SUCCESS) successCount++ else lastCode = code
+        if (!enabled) {
+            runCatching { hardwareEq?.enabled = false }
+            runCatching { bassBoost?.enabled = false }
+            runCatching { virtualizer?.enabled = false }
+            runCatching { loudness?.enabled = false }
+            runCatching { dynamics?.enabled = false }
+            return AudioEffect.SUCCESS
         }
 
-        return if (successCount > 0) AudioEffect.SUCCESS else lastCode
+        // When turning external audio ON: ONLY enable the primary EQ engine.
+        // Sub-effects (BassBoost, Virtualizer, Loudness) are only enabled in applyConsoleState when their levels are active.
+        val eqResult = hardwareEq?.let {
+            runCatching { it.setEnabled(true) }.getOrDefault(AudioEffect.ERROR)
+        } ?: AudioEffect.ERROR
+
+        val dynResult = if (hardwareEq == null) {
+            dynamics?.let {
+                runCatching { it.setEnabled(true) }.getOrDefault(AudioEffect.ERROR)
+            } ?: AudioEffect.ERROR
+        } else AudioEffect.ERROR
+
+        return if (eqResult == AudioEffect.SUCCESS || dynResult == AudioEffect.SUCCESS) {
+            AudioEffect.SUCCESS
+        } else {
+            eqResult
+        }
     }
 
     override fun applyConsoleState(
@@ -249,7 +257,9 @@ class AndroidComprehensiveAudioEffectHandle(
         master: MasterMixerParameters,
         dspConfig: DspConfiguration
     ) {
-        // 1. Hardware Multi-Band Equalizer
+        val masterBypassed = master.masterBypass
+
+        // 1. Primary Hardware Multi-Band Equalizer (Pristine transparent pass-through when flat)
         hardwareEq?.let { eq ->
             if (runCatching { eq.hasControl() }.getOrDefault(false)) {
                 val bands = eq.numberOfBands.toInt()
@@ -259,11 +269,11 @@ class AndroidComprehensiveAudioEffectHandle(
                 for (b in 0 until bands) {
                     val bandIdx = b.toShort()
                     val centerFreqHz = eq.getCenterFreq(bandIdx) / 1000f
-                    val totalDb = if (master.masterBypass) 0f else {
+                    val totalDb = if (masterBypassed) 0f else {
                         val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(centerFreqHz, peq)
                         val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(centerFreqHz, geq.bandGainsDb)
                         val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(centerFreqHz, master.bassEnhancer) else 0f
-                        peqDb + geqDb + bassDb
+                        (peqDb + geqDb + bassDb).coerceIn(-24f, 24f)
                     }
                     val levelMb = (totalDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
                     runCatching { eq.setBandLevel(bandIdx, levelMb) }
@@ -271,24 +281,28 @@ class AndroidComprehensiveAudioEffectHandle(
             }
         }
 
-        // 2. Hardware BassBoost
+        // 2. Hardware BassBoost — Strictly disabled unless user explicitly turns on Bass Enhancer
         bassBoost?.let { bb ->
             if (runCatching { bb.hasControl() }.getOrDefault(false)) {
                 val bass = master.bassEnhancer
-                if (master.masterBypass || !bass.enabled) {
+                val shouldEnable = !masterBypassed && bass.enabled && bass.subBoostDb > 0f
+                if (!shouldEnable) {
                     runCatching { bb.enabled = false }
                 } else {
-                    val strength = ((bass.subBoostDb / 15f) * 1000f).roundToInt().coerceIn(0, 1000).toShort()
+                    // Full robust hardware accent (up to 850 strength for tight solid punch)
+                    val strength = ((bass.subBoostDb / 15f) * 850f).roundToInt().coerceIn(0, 1000).toShort()
                     runCatching { bb.setStrength(strength) }
                     runCatching { bb.enabled = strength > 0 }
                 }
             }
         }
 
-        // 3. Hardware 3D Virtualizer
+        // 3. Hardware 3D Virtualizer — Strictly disabled unless user actively sets Virtualizer > 0%
+        // (Prevents the hollow, muffled, comb-filtering effect on speakers and earphones)
         virtualizer?.let { virt ->
             if (runCatching { virt.hasControl() }.getOrDefault(false)) {
-                if (master.masterBypass || master.virtualizerStrengthPercent <= 0f) {
+                val shouldEnable = !masterBypassed && master.virtualizerStrengthPercent > 0f
+                if (!shouldEnable) {
                     runCatching { virt.enabled = false }
                 } else {
                     val strength = (master.virtualizerStrengthPercent * 10f).roundToInt().coerceIn(0, 1000).toShort()
@@ -298,13 +312,14 @@ class AndroidComprehensiveAudioEffectHandle(
             }
         }
 
-        // 4. Hardware Loudness Enhancer
+        // 4. Hardware Loudness Enhancer — Strictly disabled unless user actively boosts loudness
         loudness?.let { ld ->
             if (runCatching { ld.hasControl() }.getOrDefault(false)) {
-                if (master.masterBypass) {
+                val extraGainDb = master.loudnessBoostDb + (if (master.masterVolumeDb > 0f) master.masterVolumeDb else 0f)
+                val shouldEnable = !masterBypassed && extraGainDb > 0.1f
+                if (!shouldEnable) {
                     runCatching { ld.enabled = false }
                 } else {
-                    val extraGainDb = master.loudnessBoostDb + (if (master.masterVolumeDb > 0f) master.masterVolumeDb else 0f)
                     val targetmB = (extraGainDb * 100f).roundToInt().coerceIn(0, 2000)
                     runCatching { ld.setTargetGain(targetmB) }
                     runCatching { ld.enabled = targetmB > 0 }
@@ -312,11 +327,13 @@ class AndroidComprehensiveAudioEffectHandle(
             }
         }
 
-        // 5. DynamicsProcessing (High-Resolution API 28+ if supported)
-        dynamics?.let { dyn ->
-            if (runCatching { dyn.hasControl() }.getOrDefault(false)) {
-                runCatching {
-                    applyDynamicsProcessingInternal(dyn, peq, geq, fxSlots, master, dspConfig)
+        // 5. Fallback DynamicsProcessing (Only active if hardwareEq was completely absent on the device)
+        if (hardwareEq == null) {
+            dynamics?.let { dyn ->
+                if (runCatching { dyn.hasControl() }.getOrDefault(false)) {
+                    runCatching {
+                        applyDynamicsProcessingInternal(dyn, peq, geq, fxSlots, master, dspConfig)
+                    }
                 }
             }
         }
@@ -364,30 +381,23 @@ class AndroidComprehensiveAudioEffectHandle(
     @RequiresApi(Build.VERSION_CODES.P)
     private fun createDynamicsProcessingSafely(priority: Int, sessionId: Int): DynamicsProcessing {
         val isoFreqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
-        val bassFreqs = floatArrayOf(32f, 48f, 64f, 85f, 110f, 150f)
         val cfg = DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+            DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, // Time-domain IIR filters (avoids FFT time-smearing)
             2,
-            true,
+            true, // isPreEqInUse
             isoFreqs.size,
-            true,
-            3,
-            true,
-            bassFreqs.size,
-            true
+            false, // isMbcInUse: false (no multiband compressor choking)
+            0,
+            false, // isPostEqInUse: false (no double-bass boost)
+            0,
+            false  // isLimiterInUse: false (no dynamic squashing or volume ducking)
         )
-            .setPreferredFrameDuration(10f)
+            .setPreferredFrameDuration(5f)
             .build()
 
         for (i in isoFreqs.indices) {
             cfg.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, isoFreqs[i], 0f))
         }
-        for (i in bassFreqs.indices) {
-            cfg.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, bassFreqs[i], 0f))
-        }
-        cfg.setMbcBandAllChannelsTo(0, DynamicsProcessing.MbcBand(false, 180f, 10f, 120f, 3f, -14f, 3f, -80f, 1f, 0f, 0f))
-        cfg.setMbcBandAllChannelsTo(1, DynamicsProcessing.MbcBand(false, 3200f, 10f, 120f, 3f, -16f, 3f, -80f, 1f, 0f, 0f))
-        cfg.setMbcBandAllChannelsTo(2, DynamicsProcessing.MbcBand(false, 20000f, 8f, 100f, 3.5f, -18f, 3f, -80f, 1f, 0f, 0f))
 
         return DynamicsProcessing(priority, sessionId, cfg)
     }
@@ -402,7 +412,6 @@ class AndroidComprehensiveAudioEffectHandle(
         dspConfig: DspConfiguration
     ) {
         val isoFreqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
-        val bassPostFreqs = floatArrayOf(32f, 48f, 64f, 85f, 110f, 150f)
 
         // Per-Channel Input Gain
         val sep = master.stereoSeparation
@@ -433,24 +442,16 @@ class AndroidComprehensiveAudioEffectHandle(
             dp.setInputGainAllChannelsTo(max(leftGainDb, rightGainDb))
         }
 
-        // 31-Band Pre-EQ
+        // 31-Band Pre-EQ (Clean, non-smeared time-domain)
         for (i in isoFreqs.indices) {
             val freqHz = isoFreqs[i]
             val totalDb = if (master.masterBypass) 0f else {
                 val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(freqHz, peq)
                 val geqDb = if (geq.bypassed) 0f else geq.bandGainsDb.getOrElse(i) { 0f }
-                (peqDb + geqDb).coerceIn(-24f, 24f)
+                val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(freqHz, master.bassEnhancer) else 0f
+                (peqDb + geqDb + bassDb).coerceIn(-24f, 24f)
             }
             dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqHz, totalDb))
-        }
-
-        // Post-EQ Sub-Bass
-        val bass = master.bassEnhancer
-        val bassActive = !master.masterBypass && bass.enabled
-        for (i in bassPostFreqs.indices) {
-            val f = bassPostFreqs[i]
-            val gainDb = if (bassActive) computeBassCurveDb(f, bass).coerceIn(0f, 16f) else 0f
-            dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, f, gainDb))
         }
     }
 }
@@ -740,14 +741,14 @@ private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
 }
 
 private fun computeBassCurveDb(freqHz: Float, bass: BassEnhancerParams): Float {
-    if (!bass.enabled || freqHz > 260f) return 0f
-    val center = bass.centerFreqHz.coerceIn(35f, 110f)
+    if (!bass.enabled || freqHz > 200f) return 0f
+    val center = bass.centerFreqHz.coerceIn(35f, 95f)
     val octDist = ln((freqHz.coerceAtLeast(20f) / center).toDouble()) / ln(2.0)
-    val bell = exp(-0.5 * (octDist / 0.85) * (octDist / 0.85)).toFloat()
-    val subPart = (bass.subBoostDb.coerceIn(0f, 15f) + (bass.punchPercent / 100f) * 2.5f) * bell
-    val harmonicFreq = center * 1.9f
+    val bell = exp(-0.5 * (octDist / 0.75) * (octDist / 0.75)).toFloat()
+    val subPart = (bass.subBoostDb.coerceIn(0f, 15f) + (bass.punchPercent / 100f) * 3.5f) * bell
+    val harmonicFreq = center * 1.8f
     val harmOctDist = ln((freqHz.coerceAtLeast(20f) / harmonicFreq).toDouble()) / ln(2.0)
-    val harmBell = exp(-0.5 * (harmOctDist / 0.70) * (harmOctDist / 0.70)).toFloat()
-    val harmPart = (bass.harmonicDrivePercent / 100f) * 4.5f * harmBell
+    val harmBell = exp(-0.5 * (harmOctDist / 0.60) * (harmOctDist / 0.60)).toFloat()
+    val harmPart = (bass.harmonicDrivePercent / 100f) * 5.0f * harmBell
     return (subPart + harmPart).coerceIn(0f, 16f)
 }
