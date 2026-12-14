@@ -107,6 +107,55 @@ class AudioEngineStabilityTest {
         }
     }
 
+
+    private class FakeSessionAudioEffect(
+        var controlGranted: Boolean = false,
+        var effectEnabled: Boolean = false
+    ) : SessionAudioEffectHandle {
+        override val backendLabel = "Fake session DSP"
+        override val bandCount = 31
+        var released = false
+        var syncCalls = 0
+        var lastMasterVolDb = 0f
+        var lastInputGainDb = 0f
+        var lastFxSlotsCount = 0
+        private var controlListener: ((Boolean) -> Unit)? = null
+        override fun hasControl() = controlGranted
+        override fun getEnabled() = effectEnabled
+        override fun setEnabled(enabled: Boolean): Int {
+            effectEnabled = enabled
+            return AudioEffect.SUCCESS
+        }
+        override fun applyConsoleState(
+            peq: ParametricEqParameters,
+            geq: GraphicEqParameters,
+            fxSlots: List<FxSlotParameters>,
+            master: MasterMixerParameters,
+            dspConfig: DspConfiguration
+        ) {
+            syncCalls++
+            lastMasterVolDb = master.masterVolumeDb
+            lastInputGainDb = dspConfig.inputGainDb
+            lastFxSlotsCount = fxSlots.size
+        }
+        override fun setControlStatusListener(listener: (Boolean) -> Unit) { controlListener = listener }
+        override fun setEnableStatusListener(listener: (Boolean) -> Unit) {}
+        override fun release() { released = true; effectEnabled = false }
+        fun simulateControlChanged(granted: Boolean) {
+            controlGranted = granted
+            controlListener?.invoke(granted)
+        }
+    }
+
+    private fun sessionFactory(effect: SessionAudioEffectHandle) = object : SessionAudioEffectFactory {
+        override fun createSessionZeroEffect(): SessionAudioEffectHandle =
+            error("Session 0 must not be created for external playback")
+        override fun createSessionEffect(sessionId: Int): SessionAudioEffectHandle {
+            check(sessionId > 0)
+            return effect
+        }
+    }
+
     @Test
     fun pauseResumeAndSeek_preserveExactPositionWithoutRestartingAtZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -257,34 +306,32 @@ class AudioEngineStabilityTest {
 
     @Test
     fun globalAudioEffectController_verifiesHasControlAndHandlesControlLossSafely() {
-        val fakeEq = FakeSessionEqualizer(initialControl = false, enableReturnCode = AudioEffect.SUCCESS)
-        val controller = GlobalAudioEffectController(SessionEqualizerFactory { fakeEq })
+        val effect = FakeSessionAudioEffect(controlGranted = false)
+        val controller = GlobalAudioEffectController(sessionFactory(effect))
 
-        // Initially disabled
         assertEquals(GlobalEqState.OFF, controller.snapshot.value.state)
-
-        // Enable while OS / another app owns Session 0 (hasControl == false)
-        controller.setGlobalEqEnabled(true, ParametricEqParameters(), GraphicEqParameters())
-        assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
+        controller.setGlobalEqEnabled(true)
+        assertEquals(GlobalEqState.WAITING_FOR_SESSION, controller.snapshot.value.state)
         assertFalse(controller.snapshot.value.hasControl)
+        assertFalse(effect.effectEnabled)
 
-        // OS grants control later via OnControlStatusChangeListener
-        fakeEq.simulateControlChanged(true)
+        // Only a real positive player session may create an external AudioEffect.
+        controller.onAudioSessionOpened(1234)
+        assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
+        assertEquals(1, controller.snapshot.value.activeSessionCount)
+
+        effect.simulateControlChanged(true)
         assertEquals(GlobalEqState.CONTROL_ACTIVE, controller.snapshot.value.state)
         assertTrue(controller.snapshot.value.hasControl)
 
-        // Disable releases hardware effect cleanly
+        effect.simulateControlChanged(false)
+        assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
+
+        controller.onAudioSessionClosed(1234)
+        assertEquals(GlobalEqState.WAITING_FOR_SESSION, controller.snapshot.value.state)
         controller.setGlobalEqEnabled(false)
         assertEquals(GlobalEqState.OFF, controller.snapshot.value.state)
-        assertTrue(fakeEq.released)
-
-        // Unsupported / error code handling
-        val failingController = GlobalAudioEffectController(SessionEqualizerFactory {
-            throw IllegalStateException("Session 0 disabled by OEM")
-        })
-        failingController.setGlobalEqEnabled(true)
-        assertEquals(GlobalEqState.UNSUPPORTED, failingController.snapshot.value.state)
-        assertFalse(failingController.snapshot.value.hasControl)
+        assertTrue(effect.released)
     }
 
     @Test
@@ -329,49 +376,10 @@ class AudioEngineStabilityTest {
 
     @Test
     fun globalAudioEffectController_syncConsoleStateAppliesMasterGainDynamicsInputGainAndEq() {
-        var controlGranted = false
-        var effectEnabled = false
-        var syncCalls = 0
-        var lastMasterVolDb = 0f
-        var lastInputGainDb = 0f
-        var lastFxSlotsCount = 0
-        var controlListener: ((Boolean) -> Unit)? = null
-
-        val fakeDynamicsHandle = object : SessionAudioEffectHandle {
-            override val backendLabel: String = "31-Band EQ + Comp + Limiter + Gain"
-            override val bandCount: Int = 31
-            override fun hasControl(): Boolean = controlGranted
-            override fun getEnabled(): Boolean = effectEnabled
-            override fun setEnabled(enabled: Boolean): Int {
-                effectEnabled = enabled
-                return AudioEffect.SUCCESS
-            }
-
-            override fun applyConsoleState(
-                peq: ParametricEqParameters,
-                geq: GraphicEqParameters,
-                fxSlots: List<FxSlotParameters>,
-                master: MasterMixerParameters,
-                dspConfig: DspConfiguration
-            ) {
-                syncCalls++
-                lastMasterVolDb = master.masterVolumeDb
-                lastInputGainDb = dspConfig.inputGainDb
-                lastFxSlotsCount = fxSlots.size
-            }
-
-            override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) {
-                controlListener = listener
-            }
-
-            override fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit) {}
-            override fun release() {
-                effectEnabled = false
-            }
-        }
-
-        val controller = GlobalAudioEffectController(SessionAudioEffectFactory { fakeDynamicsHandle })
+        val effect = FakeSessionAudioEffect(controlGranted = false)
+        val controller = GlobalAudioEffectController(sessionFactory(effect))
         val slots = FxLibrary.createDefault8Slots()
+
         controller.setGlobalEqEnabled(
             enabled = true,
             peq = ParametricEqParameters(),
@@ -381,28 +389,32 @@ class AudioEngineStabilityTest {
             dspConfig = DspConfiguration(inputGainDb = 3f)
         )
 
-        // While hasControl() == false, applyConsoleState must NOT be called and state must be NO_CONTROL
+        // Settings are retained while waiting, but no effect is applied without a real session.
+        assertEquals(GlobalEqState.WAITING_FOR_SESSION, controller.snapshot.value.state)
+        assertEquals(0, effect.syncCalls)
+        controller.onAudioSessionOpened(2468)
         assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
-        assertEquals(0, syncCalls)
+        assertEquals(0, effect.syncCalls)
 
-        // Once control is granted, full console state applies automatically and subsequent syncs propagate
-        controlGranted = true
-        controlListener?.invoke(true)
+        effect.simulateControlChanged(true)
         assertEquals(GlobalEqState.CONTROL_ACTIVE, controller.snapshot.value.state)
         assertEquals(31, controller.snapshot.value.bandCount)
-        assertEquals(1, syncCalls)
-        assertEquals(-6f, lastMasterVolDb, 0.01f)
-        assertEquals(3f, lastInputGainDb, 0.01f)
-        assertEquals(8, lastFxSlotsCount)
+        assertEquals(1, effect.syncCalls)
+        assertEquals(-6f, effect.lastMasterVolDb, 0.01f)
+        assertEquals(3f, effect.lastInputGainDb, 0.01f)
+        assertEquals(8, effect.lastFxSlotsCount)
 
         controller.syncConsoleState(
             master = MasterMixerParameters(masterVolumeDb = -12f, muted = true),
             dspConfig = DspConfiguration(inputGainDb = -4.5f)
         )
-        assertEquals(2, syncCalls)
-        assertEquals(-12f, lastMasterVolDb, 0.01f)
-        assertEquals(-4.5f, lastInputGainDb, 0.01f)
+        assertEquals(2, effect.syncCalls)
+        assertEquals(-12f, effect.lastMasterVolDb, 0.01f)
+        assertEquals(-4.5f, effect.lastInputGainDb, 0.01f)
 
+        controller.onAudioSessionClosed(2468)
+        assertEquals(GlobalEqState.WAITING_FOR_SESSION, controller.snapshot.value.state)
         controller.release()
+        assertTrue(effect.released)
     }
 }
