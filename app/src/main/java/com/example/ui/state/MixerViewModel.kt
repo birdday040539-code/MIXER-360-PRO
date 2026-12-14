@@ -589,7 +589,10 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateParametricEqState(params: ParametricEqParameters) {
         _uiState.update { it.copy(parametricEq = params) }
         localPlayerController.applyParametricEq(params)
-        globalAudioEffectController.applyParametric(params, _uiState.value.graphicEq)
+        if (globalAudioEffectController.isAttached()) {
+            val globalStatus = globalAudioEffectController.applyParametric(params, _uiState.value.graphicEq)
+            _uiState.update { it.copy(globalAudioEffectStatus = globalStatus) }
+        }
         viewModelScope.launch { audioEngine.applyParametricEq(params) }
         scheduleConsolePersist()
     }
@@ -637,7 +640,10 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateGraphicEqState(params: GraphicEqParameters) {
         _uiState.update { it.copy(graphicEq = params) }
         localPlayerController.applyGraphicEq(params)
-        globalAudioEffectController.applyGraphic(params, _uiState.value.parametricEq)
+        if (globalAudioEffectController.isAttached()) {
+            val globalStatus = globalAudioEffectController.applyGraphic(params, _uiState.value.parametricEq)
+            _uiState.update { it.copy(globalAudioEffectStatus = globalStatus) }
+        }
         viewModelScope.launch { audioEngine.applyGraphicEq(params) }
         scheduleConsolePersist()
     }
