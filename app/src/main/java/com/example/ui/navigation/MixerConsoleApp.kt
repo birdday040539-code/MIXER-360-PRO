@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.EqBandId
 import com.example.ui.components.LedStatusPill
-import com.example.ui.components.MiniMusicPlayer
 import com.example.ui.components.X32CompactMeterBridge
 import com.example.ui.pages.analyzer.AnalyzerScreen
 import com.example.ui.pages.audioeffects.AudioEffectsScreen
@@ -113,10 +112,10 @@ fun MixerConsoleApp(
     }
 
     val activeBottomGroup = when (uiState.currentPage) {
-        MixerPage.DASHBOARD -> BottomNavGroup.HOME
-        MixerPage.AUDIO_EFFECTS -> BottomNavGroup.EFFECTS
-        MixerPage.PARAMETRIC_EQ, MixerPage.GRAPHIC_EQ -> BottomNavGroup.EQ
+        MixerPage.DASHBOARD -> BottomNavGroup.MIXER
+        MixerPage.GRAPHIC_EQ, MixerPage.PARAMETRIC_EQ -> BottomNavGroup.EQ
         MixerPage.FX_RACK, MixerPage.FX_EDITOR -> BottomNavGroup.FX
+        MixerPage.AUDIO_EFFECTS -> BottomNavGroup.DYNAMICS
         MixerPage.ANALYZER, MixerPage.MASTER_MIXER, MixerPage.PRESETS_SETTINGS -> BottomNavGroup.CONSOLE
     }
 
@@ -193,16 +192,7 @@ fun MixerConsoleApp(
                             onProbeEngine = viewModel::toggleEngineConnection
                         )
                     },
-                    bottomBar = {
-                        MiniMusicPlayer(
-                            playerState = uiState.musicPlayer,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onPrevious = viewModel::skipPrevious,
-                            onNext = viewModel::skipNext,
-                            onExpandPlayer = { viewModel.navigateTo(MixerPage.AUDIO_EFFECTS) },
-                            modifier = Modifier.navigationBarsPadding()
-                        )
-                    }
+                    bottomBar = {}
                 ) { innerPadding ->
                     MixerPageContent(
                         uiState = uiState,
@@ -232,13 +222,7 @@ fun MixerConsoleApp(
                             .background(StudioRackSurface)
                             .navigationBarsPadding()
                     ) {
-                        MiniMusicPlayer(
-                            playerState = uiState.musicPlayer,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onPrevious = viewModel::skipPrevious,
-                            onNext = viewModel::skipNext,
-                            onExpandPlayer = { viewModel.navigateTo(MixerPage.AUDIO_EFFECTS) }
-                        )
+
                         NavigationBar(
                             containerColor = StudioRackSurface,
                             contentColor = TextPrimary,

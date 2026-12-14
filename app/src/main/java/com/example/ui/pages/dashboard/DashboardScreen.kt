@@ -139,7 +139,7 @@ fun DashboardScreen(
             // 2. X32 ENGINE CORE, TELEMETRY & TEST OSCILLATOR DECK
             item {
                 StudioModuleCard(
-                    title = "CONSOLE ENGINE & OSCILLATOR",
+                    title = "ระบบเสียง DSP และสัญญาณทดสอบ",
                     subtitle = "Float32 DSP Core • ${uiState.routing.outputBus.label} • ${uiState.routing.selectedOutputDeviceName}",
                     accentColor = statusColor,
                     headerAction = {
@@ -239,7 +239,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "CONSOLE OSCILLATOR (TEST SIGNAL)",
+                        text = "เครื่องกำเนิดสัญญาณทดสอบ (TEST SIGNAL)",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
                         color = TextSecondary
@@ -273,7 +273,7 @@ fun DashboardScreen(
                     GlobalEqState.OFF -> TextSecondary
                 }
                 StudioModuleCard(
-                    title = "EXTERNAL AUDIO (SESSION 0 EQ)",
+                    title = "ระบบเสียงภายนอก (SESSION 0 EQ)",
                     subtitle = "Android AudioEffect • Separate from Local Float32 DSP (Device-Dependent)",
                     accentColor = gColor,
                     headerAction = {
@@ -321,7 +321,7 @@ fun DashboardScreen(
             item {
                 val bass = uiState.masterMixer.bassEnhancer
                 StudioModuleCard(
-                    title = "SUB-BASS & PUNCH RACK",
+                    title = "แร็กซับเบสและพั้นช์เบส (SUB-BASS)",
                     subtitle = "${bass.profileName} • ${bass.centerFreqHz.toInt()} Hz • Drive ${bass.harmonicDrivePercent.toInt()}% • Punch ${bass.punchPercent.toInt()}%",
                     accentColor = if (bass.enabled) SignalCoral else TextMuted,
                     headerAction = {
