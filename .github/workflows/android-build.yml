@@ -24,6 +24,8 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
+        id: unit_tests
+        continue-on-error: true
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Build Debug APK
@@ -34,3 +36,9 @@ jobs:
         with:
           name: mixer360-pro-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Report Unit Test Failures
+        if: always() && steps.unit_tests.outcome == 'failure'
+        run: |
+          echo "::error::Unit tests failed. APK build and artifact upload were attempted, but test failures remain reported."
+          exit 1
