@@ -10,8 +10,8 @@ import kotlin.math.ln
  * Experimental Android output-mix Equalizer.
  *
  * Session 0 is device/OEM dependent and deprecated for general use. A successful
- * attachment does not prove every app's audio is routed through this effect;
- * verify audibly with an external source on the target device.
+ * attachment or parameter write does not prove that every app's audio is routed
+ * through this effect; verify audible output with an external source on-device.
  */
 class GlobalAudioEffectController {
 
@@ -30,9 +30,13 @@ class GlobalAudioEffectController {
             val effect = Equalizer(0, 0)
             equalizer = effect
             effect.enabled = true
-            apply(parametricEq, graphicEq)
-            if (effect.enabled) {
-                "SESSION 0 ATTACHED — ต้องทดสอบเสียงจากแอปภายนอกจริง"
+
+            val applyError = apply(parametricEq, graphicEq)
+            if (applyError != null) {
+                release()
+                "GLOBAL EQ PARTIAL — ส่งค่าปรับ EQ ไม่สำเร็จ: $applyError"
+            } else if (effect.enabled) {
+                "SESSION 0 ACTIVE — ส่งค่า EQ สำเร็จแล้ว; ต้องตรวจฟังเสียงจากแอปภายนอก"
             } else {
                 release()
                 "อุปกรณ์ไม่อนุญาตให้เปิด Global Equalizer"
@@ -44,22 +48,46 @@ class GlobalAudioEffectController {
         }
     }
 
-    fun applyParametric(params: ParametricEqParameters, graphic: GraphicEqParameters) {
-        apply(params, graphic)
+    /** Returns a user-readable status; success means values were written, not audible proof. */
+    fun applyParametric(params: ParametricEqParameters, graphic: GraphicEqParameters): String {
+        if (equalizer == null) return "GLOBAL EQ NOT ATTACHED"
+        val error = apply(params, graphic)
+        return if (error == null) {
+            "SESSION 0 ACTIVE — ค่า Parametric EQ ถูกส่งแล้ว"
+        } else {
+            "GLOBAL EQ APPLY FAILED — $error"
+        }
     }
 
-    fun applyGraphic(params: GraphicEqParameters, parametric: ParametricEqParameters) {
-        apply(parametric, params)
+    /** Returns a user-readable status; success means values were written, not audible proof. */
+    fun applyGraphic(params: GraphicEqParameters, parametric: ParametricEqParameters): String {
+        if (equalizer == null) return "GLOBAL EQ NOT ATTACHED"
+        val error = apply(parametric, params)
+        return if (error == null) {
+            "SESSION 0 ACTIVE — ค่า Graphic EQ ถูกส่งแล้ว"
+        } else {
+            "GLOBAL EQ APPLY FAILED — $error"
+        }
     }
 
-    private fun apply(parametric: ParametricEqParameters, graphic: GraphicEqParameters) {
-        val effect = equalizer ?: return
-        runCatching {
+    /**
+     * Applies the combined curve to the device Equalizer bands.
+     * Returns null only when every band write and the final enable operation succeeds.
+     */
+    private fun apply(
+        parametric: ParametricEqParameters,
+        graphic: GraphicEqParameters
+    ): String? {
+        val effect = equalizer ?: return "Equalizer session is not attached"
+        return try {
             val range = effect.bandLevelRange
             val count = effect.numberOfBands.toInt()
+            if (count <= 0) return "อุปกรณ์ไม่พบ EQ bands"
+
             for (index in 0 until count) {
                 val centerHz = effect.getCenterFreq(index.toShort()).toFloat() / 1000f
                 var gainDb = 0f
+
                 if (!parametric.bypassed) {
                     parametric.bands.filter { it.enabled }.forEach { band ->
                         val widthOctaves = (1.4f / band.q.coerceAtLeast(0.3f)).coerceIn(0.12f, 3f)
@@ -68,16 +96,22 @@ class GlobalAudioEffectController {
                         gainDb += band.gainDb * exp(-0.5f * distance * distance)
                     }
                 }
+
                 if (!graphic.bypassed && graphic.bandGainsDb.size == 31) {
                     gainDb += interpolateGraphicGain(centerHz, graphic.bandGainsDb)
                 }
+
                 val millibels = (gainDb * 100f).toInt().coerceIn(
                     range[0].toInt(),
                     range[1].toInt()
                 )
                 effect.setBandLevel(index.toShort(), millibels.toShort())
             }
+
             effect.enabled = true
+            if (!effect.enabled) "อุปกรณ์ปิดการทำงานของ Equalizer หลังส่งค่า" else null
+        } catch (error: Throwable) {
+            error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
         }
     }
 
