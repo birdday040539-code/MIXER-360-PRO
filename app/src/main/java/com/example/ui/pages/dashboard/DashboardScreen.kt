@@ -555,7 +555,7 @@ private fun CurrentMusicCard(
                     text = when {
                         player.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
                             !player.youtubeLoadedVideoId.isNullOrBlank() ->
-                            "YouTube ID: ${player.youtubeโหลดedVideoId}"
+                            "YouTube ID: ${player.youtubeLoadedVideoId}"
                         track != null -> track.title
                         else -> "ยังไม่ได้เลือกเพลง"
                     },

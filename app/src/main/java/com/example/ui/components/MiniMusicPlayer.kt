@@ -115,7 +115,7 @@ fun MiniMusicPlayer(
                             text = when {
                                 playerState.playerSourceMode == PlayerSourceMode.YOUTUBE_EMBED &&
                                     !playerState.youtubeLoadedVideoId.isNullOrBlank() ->
-                                    "YouTube Embed: ${playerState.youtubeโหลดedVideoId}"
+                                    "YouTube Embed: ${playerState.youtubeLoadedVideoId}"
                                 track != null -> track.title
                                 else -> "ยังไม่มีเพลงจากเครื่อง"
                             },
