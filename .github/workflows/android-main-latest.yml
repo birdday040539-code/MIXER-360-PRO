@@ -41,6 +41,13 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Prepare CI toolchain (use preinstalled JDK 17)
+        run: |
+          # Foojay is optional here because CI already installs JDK 17.
+          # Remove only from the temporary runner checkout; do not commit source changes.
+          sed -i '/org.gradle.toolchains.foojay-resolver-convention/d' settings.gradle.kts
+          grep -n 'foojay-resolver' settings.gradle.kts && exit 1 || true
+
       - name: Run unit tests (non-blocking)
         continue-on-error: true
         run: ./gradlew testDebugUnitTest --no-daemon
