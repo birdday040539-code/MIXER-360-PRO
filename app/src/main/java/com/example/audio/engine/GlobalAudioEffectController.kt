@@ -369,9 +369,11 @@ class AndroidComprehensiveAudioEffectHandle(
         for (i in bassFreqs.indices) {
             cfg.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, bassFreqs[i], 0f))
         }
-        cfg.setMbcBandAllChannelsTo(0, DynamicsProcessing.MbcBand(false, 180f, 10f, 120f, 3f, -14f, 3f, -80f, 1f, 0f, 0f))
-        cfg.setMbcBandAllChannelsTo(1, DynamicsProcessing.MbcBand(false, 3200f, 10f, 120f, 3f, -16f, 3f, -80f, 1f, 0f, 0f))
-        cfg.setMbcBandAllChannelsTo(2, DynamicsProcessing.MbcBand(false, 20000f, 8f, 100f, 3.5f, -18f, 3f, -80f, 1f, 0f, 0f))
+        // Keep the MBC bands available; their live parameters are updated below
+        // from the Master Compressor controls for each connected audio session.
+        cfg.setMbcBandAllChannelsTo(0, DynamicsProcessing.MbcBand(true, 180f, 10f, 120f, 3f, -12f, 3f, -80f, 1f, 0f, 0f))
+        cfg.setMbcBandAllChannelsTo(1, DynamicsProcessing.MbcBand(true, 3200f, 10f, 120f, 3f, -12f, 3f, -80f, 1f, 0f, 0f))
+        cfg.setMbcBandAllChannelsTo(2, DynamicsProcessing.MbcBand(true, 20000f, 8f, 100f, 3f, -12f, 3f, -80f, 1f, 0f, 0f))
 
         return DynamicsProcessing(priority, sessionId, cfg)
     }
@@ -429,6 +431,28 @@ class AndroidComprehensiveAudioEffectHandle(
             }
             dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqHz, totalDb))
         }
+
+        // Master compressor: Android's external-session DSP exposes a three-band
+        // MBC stage. Map the app's master compressor controls to all bands.
+        val compressor = master.compressor
+        val compEnabled = !master.masterBypass && compressor.enabled
+        val compThreshold = compressor.thresholdDb.coerceIn(-60f, 0f)
+        val compRatio = compressor.ratio.coerceIn(1f, 20f)
+        val compAttack = compressor.attackMs.coerceIn(1f, 200f)
+        val compRelease = compressor.releaseMs.coerceIn(5f, 1000f)
+        val compMakeup = compressor.makeupDb.coerceIn(-12f, 12f)
+        dp.setMbcBandAllChannelsTo(
+            0,
+            DynamicsProcessing.MbcBand(compEnabled, 180f, compAttack, compRelease, compRatio, compThreshold, 3f, -80f, 1f, 0f, compMakeup)
+        )
+        dp.setMbcBandAllChannelsTo(
+            1,
+            DynamicsProcessing.MbcBand(compEnabled, 3200f, compAttack, compRelease, compRatio, compThreshold, 3f, -80f, 1f, 0f, compMakeup)
+        )
+        dp.setMbcBandAllChannelsTo(
+            2,
+            DynamicsProcessing.MbcBand(compEnabled, 20000f, compAttack, compRelease, compRatio, compThreshold, 3f, -80f, 1f, 0f, compMakeup)
+        )
 
         // Post-EQ Sub-Bass
         val bass = master.bassEnhancer
