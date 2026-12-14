@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.แก้ไข
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,9 +69,9 @@ fun FxRackScreen(
     uiState: MixerUiState,
     onToggleSlotEnabled: (Int) -> Unit,
     onToggleRoutingMode: (Int) -> Unit,
-    onChangeSlotType: (Int, FxType) -> Unit,
+    onChangeSlotชนิด: (Int, FxType) -> Unit,
     onUpdateSlotLevels: (Int, Float?, Float?, Float?, Float?, Float?) -> Unit,
-    onEditSlot: (Int) -> Unit,
+    onแก้ไขSlot: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var libraryDialogSlotIndex by remember { mutableStateOf<Int?>(null) }
@@ -91,12 +91,12 @@ fun FxRackScreen(
         ) {
             item {
                 StudioModuleCard(
-                    title = "05 HYBRID FX RACK (8 SLOTS)",
-                    subtitle = "$activeCount / 8 Slots Active • Insert & Send/Return Matrix",
+                    title = "05 HYBRID เอฟเฟกต์ (8 SLOTS)",
+                    subtitle = "$activeCount / 8 ช่องที่เปิดใช้ • ระบบ Insert และ Send/Return",
                     accentColor = SignalViolet,
                     headerAction = {
                         LedStatusPill(
-                            label = "FX LIBRARY: ${FxLibrary.algorithms.size} ALGOS",
+                            label = "เอฟเฟกต์ LIBRARY: ${FxLibrary.algorithms.size} อัลกอริทึม",
                             ledColor = SignalCyan
                         )
                     }
@@ -125,7 +125,7 @@ fun FxRackScreen(
                                 onUpdateLevels = { inp, out, wet, snd, ret ->
                                     onUpdateSlotLevels(slot.slotIndex, inp, out, wet, snd, ret)
                                 },
-                                onEdit = { onEditSlot(slot.slotIndex) },
+                                onแก้ไข = { onแก้ไขSlot(slot.slotIndex) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -144,7 +144,7 @@ fun FxRackScreen(
                         onUpdateLevels = { inp, out, wet, snd, ret ->
                             onUpdateSlotLevels(slot.slotIndex, inp, out, wet, snd, ret)
                         },
-                        onEdit = { onEditSlot(slot.slotIndex) }
+                        onแก้ไข = { onแก้ไขSlot(slot.slotIndex) }
                     )
                 }
             }
@@ -159,7 +159,7 @@ fun FxRackScreen(
                 containerColor = StudioRackSurface,
                 title = {
                     Text(
-                        text = "FX Library • Slot ${slotIdx + 1}",
+                        text = "เอฟเฟกต์ Library • Slot ${slotIdx + 1}",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary
                     )
@@ -167,7 +167,7 @@ fun FxRackScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Select DSP effect algorithm (${FxLibrary.algorithms.size} Build-002 ready modules):",
+                            text = "เลือกอัลกอริทึมเอฟเฟกต์ DSP (${FxLibrary.algorithms.size} โมดูลที่เตรียมไว้สำหรับรุ่น 002):",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -214,7 +214,7 @@ fun FxRackScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { libraryDialogSlotIndex = null }) {
-                        Text("Close", color = SignalCyan)
+                        Text("ปิด", color = SignalCyan)
                     }
                 }
             )
@@ -229,7 +229,7 @@ private fun FxSlotCard(
     onToggleRouting: () -> Unit,
     onOpenLibrary: () -> Unit,
     onUpdateLevels: (Float?, Float?, Float?, Float?, Float?) -> Unit,
-    onEdit: () -> Unit,
+    onแก้ไข: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = if (slot.enabled) SignalViolet else TextMuted
@@ -258,7 +258,7 @@ private fun FxSlotCard(
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            text = "FX ${slot.slotIndex + 1}",
+                            text = "เอฟเฟกต์ ${slot.slotIndex + 1}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -287,14 +287,14 @@ private fun FxSlotCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LedStatusPill(
-                        label = if (slot.enabled) "ON" else "BYPASS",
+                        label = if (slot.enabled) "ON" else "ข้ามเอฟเฟกต์",
                         ledColor = if (slot.enabled) SignalEmerald else SignalAmber,
                         isActive = true,
                         onClick = onToggleEnabled,
                         modifier = Modifier.testTag("fx_slot_enable_${slot.slotIndex}")
                     )
                     Button(
-                        onClick = onEdit,
+                        onClick = onแก้ไข,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SignalCyan.copy(alpha = 0.16f),
                             contentColor = SignalCyan
@@ -305,9 +305,9 @@ private fun FxSlotCard(
                             .height(34.dp)
                             .testTag("fx_slot_edit_${slot.slotIndex}")
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit FX", modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.แก้ไข, contentDescription = "แก้ไข เอฟเฟกต์", modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Edit", fontSize = 11.sp)
+                        Text("แก้ไข", fontSize = 11.sp)
                     }
                 }
             }
@@ -322,7 +322,7 @@ private fun FxSlotCard(
             ) {
                 ConsoleToggleChip(
                     label = slot.routingMode.label,
-                    checked = slot.routingMode == FxRoutingMode.SEND_RETURN,
+                    checked = slot.routingMode == FxRoutingMode.ส่ง_รับกลับURN,
                     activeColor = SignalAmber,
                     testTag = "fx_slot_mode_${slot.slotIndex}",
                     onClick = onToggleRouting
@@ -339,7 +339,7 @@ private fun FxSlotCard(
                     Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp), tint = SignalViolet)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Type: ${slot.fxType.displayName}",
+                        text = "ชนิด: ${slot.fxType.displayName}",
                         fontSize = 11.sp,
                         color = TextPrimary,
                         maxLines = 1,
@@ -358,7 +358,7 @@ private fun FxSlotCard(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     RackParamSliderRow(
-                        label = "WET / DRY",
+                        label = "เอฟเฟกต์ / เสียงต้นฉบับ",
                         valueText = "${slot.wetDryPercent.toInt()}%",
                         value = slot.wetDryPercent,
                         range = 0f..100f,
@@ -396,7 +396,7 @@ private fun FxSlotCard(
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             RackParamSliderRow(
-                                label = "SEND",
+                                label = "ส่ง",
                                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.sendLevelDb),
                                 value = slot.sendLevelDb,
                                 range = -60f..6f,
@@ -406,7 +406,7 @@ private fun FxSlotCard(
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             RackParamSliderRow(
-                                label = "RET",
+                                label = "รับกลับ",
                                 valueText = String.format(java.util.Locale.US, "%+.1f dB", slot.returnLevelDb),
                                 value = slot.returnLevelDb,
                                 range = -60f..6f,
@@ -426,7 +426,7 @@ private fun RackParamSliderRow(
     label: String,
     valueText: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
+    range: ปิดdFloatingPointRange<Float>,
     enabled: Boolean,
     onValueChange: (Float) -> Unit
 ) {
