@@ -35,5 +35,6 @@ data class MixerUiState(
     val musicPlayer: MusicPlayerState = MusicPlayerState(),
     val presets: List<PresetEntity> = emptyList(),
     val scenes: List<SceneEntity> = emptyList(),
+    val globalAudioEffectStatus: String = "ยังไม่ได้ทดสอบ Global Audio Effect",
     val statusBannerMessage: String? = null
 )
