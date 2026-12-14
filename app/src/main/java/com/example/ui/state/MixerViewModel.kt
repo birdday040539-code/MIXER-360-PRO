@@ -72,7 +72,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         refreshOutputDevices()
         observeFlows()
         loadInitialPersistedState()
-        toggleGlobalAudioEffect(true)
+        // External audio processing is opt-in; never alter system playback on app launch.
     }
 
     private fun observeFlows() {
