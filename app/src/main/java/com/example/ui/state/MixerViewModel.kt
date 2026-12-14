@@ -32,6 +32,7 @@ import com.example.data.local.PresetEntity
 import com.example.data.local.SceneEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.repository.AudioDeviceRepository
+import com.example.data.repository.GlobalAudioEffectController
 import com.example.data.repository.LocalAudioPlayerController
 import com.example.data.repository.MixerRepository
 import com.example.ui.navigation.MixerPage
@@ -50,6 +51,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private val audioEngine = StandbyAudioEngine()
     private val deviceRepository = AudioDeviceRepository(application)
     private val localPlayerController = LocalAudioPlayerController(application)
+    private val globalAudioEffectController = GlobalAudioEffectController()
     private val database = MixerDatabase.getInstance(application)
     private val dataStore = SettingsDataStore(application)
     private val repository = MixerRepository(database.mixerDao(), dataStore)
@@ -175,6 +177,14 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
             ))
         }
         showMessage(if (connected) "Local playback DSP is connected" else "Load and play a local audio track to connect DSP")
+    }
+
+    /** Experimental output-mix Equalizer probe; verify audible output with an external app. */
+    fun attemptGlobalAudioEffect() {
+        val state = _uiState.value
+        val result = globalAudioEffectController.connect(state.parametricEq, state.graphicEq)
+        _uiState.update { it.copy(globalAudioEffectStatus = result) }
+        showMessage(result)
     }
 
     // --- PAGE 02: MUSIC PLAYER ---
@@ -579,6 +589,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateParametricEqState(params: ParametricEqParameters) {
         _uiState.update { it.copy(parametricEq = params) }
         localPlayerController.applyParametricEq(params)
+        globalAudioEffectController.applyParametric(params, _uiState.value.graphicEq)
         viewModelScope.launch { audioEngine.applyParametricEq(params) }
         scheduleConsolePersist()
     }
@@ -626,6 +637,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateGraphicEqState(params: GraphicEqParameters) {
         _uiState.update { it.copy(graphicEq = params) }
         localPlayerController.applyGraphicEq(params)
+        globalAudioEffectController.applyGraphic(params, _uiState.value.parametricEq)
         viewModelScope.launch { audioEngine.applyGraphicEq(params) }
         scheduleConsolePersist()
     }
@@ -964,5 +976,6 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         stopProgressTicker()
         localPlayerController.releasePlayer()
+        globalAudioEffectController.release()
     }
 }
