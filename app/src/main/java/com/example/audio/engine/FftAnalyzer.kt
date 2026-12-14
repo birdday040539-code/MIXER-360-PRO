@@ -3,10 +3,10 @@ package com.example.audio.engine
 import com.example.audio.models.AnalyzerConfig
 import com.example.audio.models.AnalyzerSnapshot
 import com.example.audio.models.GraphicEqParameters
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sin
@@ -15,21 +15,45 @@ import kotlin.math.sqrt
 /**
  * Real-time Radix-2 Cooley-Tukey FFT, 31-band ISO 1/3-octave RTA,
  * Peak/RMS dBFS, Stereo Correlation, and Phase Goniometer analyzer.
+ *
+ * Uses pre-allocated primitive buffers and supports lock-free audio frame handoff
+ * so the real-time AudioTrack thread never executes FFT math or allocates heap objects.
  */
 class FftAnalyzer {
-    private var ringCapacity = 8192
+    private val ringCapacity = 8192
     private val ringMono = FloatArray(ringCapacity)
     private var ringWritePos = 0
-    private var totalSamplesAccumulated = 0
+
+    // Pre-allocated off-thread handoff buffers (audio thread writes only when analyzer isn't consuming)
+    private val maxHandoffFrames = 4096
+    private val handoffLeft = FloatArray(maxHandoffFrames)
+    private val handoffRight = FloatArray(maxHandoffFrames)
+    @Volatile private var handoffFrames = 0
+    @Volatile private var handoffSampleRateHz = 48000
+    private val handoffReady = AtomicBoolean(false)
+    private val handoffBusy = AtomicBoolean(false)
 
     private val peakHoldRta = FloatArray(31) { -90f }
-    private var clippedL = false
-    private var clippedR = false
+    @Volatile private var clippedL = false
+    @Volatile private var clippedR = false
 
+    // Pre-allocated FFT & spectrum computation buffers (reused across frames)
     private var cachedWindowSize = 0
     private var hannWindow = FloatArray(0)
     private var fftReal = FloatArray(0)
     private var fftImag = FloatArray(0)
+    private var magDb = FloatArray(0)
+
+    private val spectrumPointCount = 96
+    private val spectrumFreqs = FloatArray(spectrumPointCount) { idx ->
+        EqMath.normalizedXToFreq(idx.toFloat() / (spectrumPointCount - 1))
+    }
+    private val spectrumScratch = FloatArray(spectrumPointCount)
+    private val rtaScratch = FloatArray(31)
+    private val phaseSideScratch = FloatArray(64)
+    private val phaseMidScratch = FloatArray(64)
+
+    private val isoFrequencies = GraphicEqParameters.ISO_31_FREQUENCIES_HZ.toFloatArray()
 
     fun resetClips() {
         clippedL = false
@@ -39,6 +63,50 @@ class FftAnalyzer {
     fun resetMeters(floorDb: Float) {
         for (i in peakHoldRta.indices) {
             peakHoldRta[i] = floorDb
+        }
+        handoffReady.set(false)
+        handoffFrames = 0
+    }
+
+    /**
+     * Called directly on the real-time Audio Thread:
+     * Performs a zero-allocation copy into the pre-allocated handoff buffer and tracks clip latches
+     * without blocking or running FFT on the audio thread.
+     */
+    fun offerAudioFrames(left: FloatArray, right: FloatArray, frames: Int, sampleRateHz: Int) {
+        if (frames <= 0) return
+        val copyCount = frames.coerceAtMost(maxHandoffFrames)
+        if (!handoffBusy.compareAndSet(false, true)) {
+            return // Analyzer thread is reading; drop this UI visualization frame rather than blocking audio
+        }
+        try {
+            System.arraycopy(left, 0, handoffLeft, 0, copyCount)
+            System.arraycopy(right, 0, handoffRight, 0, copyCount)
+            handoffFrames = copyCount
+            handoffSampleRateHz = sampleRateHz
+            handoffReady.set(true)
+        } finally {
+            handoffBusy.set(false)
+        }
+    }
+
+    /**
+     * Called on the background Analyzer Thread (~30 Hz):
+     * Consumes the pending handoff buffer (if available) and computes the full FFT & RTA snapshot.
+     */
+    fun analyzePendingIfReady(config: AnalyzerConfig): AnalyzerSnapshot? {
+        if (!handoffReady.get()) return null
+        if (!handoffBusy.compareAndSet(false, true)) return null
+        val frames: Int
+        val sr: Int
+        try {
+            if (!handoffReady.getAndSet(false)) return null
+            frames = handoffFrames
+            sr = handoffSampleRateHz
+            if (frames <= 0) return null
+            return analyzeBlock(handoffLeft, handoffRight, frames, sr, config)
+        } finally {
+            handoffBusy.set(false)
         }
     }
 
@@ -50,10 +118,13 @@ class FftAnalyzer {
         config: AnalyzerConfig
     ): AnalyzerSnapshot {
         if (frames <= 0) {
+            val idleRta = ArrayList<Float>(31).apply {
+                for (i in 0 until 31) add(config.dbRangeFloor)
+            }
             return AnalyzerSnapshot(
                 hasAudioSignal = false,
                 statusText = "WAITING FOR AUDIO INPUT",
-                rtaBandsDb = List(31) { config.dbRangeFloor },
+                rtaBandsDb = idleRta,
                 clippedLeft = clippedL,
                 clippedRight = clippedR
             )
@@ -65,7 +136,7 @@ class FftAnalyzer {
         var sumSqR = 0.0
         var sumLR = 0.0
 
-        val phasePoints = ArrayList<Pair<Float, Float>>(64)
+        var phaseCount = 0
         val phaseStep = max(1, frames / 64)
 
         for (i in 0 until frames) {
@@ -82,16 +153,16 @@ class FftAnalyzer {
             sumSqR += r * r
             sumLR += l * r
 
-            if (i % phaseStep == 0 && phasePoints.size < 64) {
-                // Rotate 45 deg for standard stereo goniometer (Mid=vertical, Side=horizontal)
-                val mid = (l + r) * 0.7071f
-                val side = (l - r) * 0.7071f
-                phasePoints.add(side.coerceIn(-1f, 1f) to mid.coerceIn(-1f, 1f))
+            if (i % phaseStep == 0 && phaseCount < 64) {
+                val mid = ((l + r) * 0.7071f).coerceIn(-1f, 1f)
+                val side = ((l - r) * 0.7071f).coerceIn(-1f, 1f)
+                phaseSideScratch[phaseCount] = side
+                phaseMidScratch[phaseCount] = mid
+                phaseCount++
             }
 
             ringMono[ringWritePos] = 0.5f * (l + r)
             ringWritePos = (ringWritePos + 1) % ringCapacity
-            totalSamplesAccumulated++
         }
 
         val rmsL = sqrt(sumSqL / frames).toFloat()
@@ -119,8 +190,7 @@ class FftAnalyzer {
         fftRadix2(fftReal, fftImag, fftSize)
 
         val halfBins = fftSize / 2
-        val normFactor = 2.0f / (fftSize * 0.5f) // Hann window coherent gain compensation
-        val magDb = FloatArray(halfBins)
+        val normFactor = 2.0f / (fftSize * 0.5f)
         for (k in 0 until halfBins) {
             val re = fftReal[k]
             val im = fftImag[k]
@@ -128,24 +198,21 @@ class FftAnalyzer {
             magDb[k] = linearToDb(mag, floor)
         }
 
-        // 96 log-spaced spectrum points from 20 Hz to 20 kHz
-        val spectrumPoints = 96
-        val spectrumDb = List(spectrumPoints) { idx ->
-            val t = idx.toFloat() / (spectrumPoints - 1)
-            val freq = EqMath.normalizedXToFreq(t)
-            val binFloat = (freq * fftSize / sampleRateHz.toFloat()).coerceIn(1f, (halfBins - 1).toFloat())
+        val binScale = fftSize / sampleRateHz.toFloat()
+        val maxBinFloat = (halfBins - 1).toFloat()
+        for (idx in 0 until spectrumPointCount) {
+            val binFloat = (spectrumFreqs[idx] * binScale).coerceIn(1f, maxBinFloat)
             val b0 = binFloat.toInt()
             val b1 = (b0 + 1).coerceAtMost(halfBins - 1)
             val frac = binFloat - b0
-            magDb[b0] * (1f - frac) + magDb[b1] * frac
+            spectrumScratch[idx] = magDb[b0] * (1f - frac) + magDb[b1] * frac
         }
 
-        // 31 ISO 1/3-octave RTA bands
         val blockSec = frames.toFloat() / sampleRateHz.coerceAtLeast(1)
         val decayStep = config.decayDbPerSec * blockSec
-        val rtaList = MutableList(31) { floor }
         val octaveFactor = 1.122462f // 2^(1/6)
-        GraphicEqParameters.ISO_31_FREQUENCIES_HZ.forEachIndexed { bandIdx, centerHz ->
+        for (bandIdx in 0 until 31) {
+            val centerHz = isoFrequencies[bandIdx]
             val fLow = centerHz / octaveFactor
             val fHigh = centerHz * octaveFactor
             val binLow = max(1, (fLow * fftSize / sampleRateHz).toInt())
@@ -159,24 +226,35 @@ class FftAnalyzer {
                 val decayed = (peakHoldRta[bandIdx] - decayStep).coerceAtLeast(floor)
                 val nextVal = max(bandMaxDb, decayed)
                 peakHoldRta[bandIdx] = nextVal
-                rtaList[bandIdx] = nextVal
+                rtaScratch[bandIdx] = nextVal
             } else {
                 peakHoldRta[bandIdx] = bandMaxDb
-                rtaList[bandIdx] = bandMaxDb
+                rtaScratch[bandIdx] = bandMaxDb
             }
+        }
+
+        // Snapshot immutable lists once per ~30 Hz UI emission
+        val spectrumOut = ArrayList<Float>(spectrumPointCount).apply {
+            for (i in 0 until spectrumPointCount) add(spectrumScratch[i])
+        }
+        val rtaOut = ArrayList<Float>(31).apply {
+            for (i in 0 until 31) add(rtaScratch[i])
+        }
+        val phaseOut = ArrayList<Pair<Float, Float>>(phaseCount).apply {
+            for (i in 0 until phaseCount) add(phaseSideScratch[i] to phaseMidScratch[i])
         }
 
         return AnalyzerSnapshot(
             hasAudioSignal = true,
             statusText = "LIVE SIGNAL ANALYSIS (${sampleRateHz / 1000.0} kHz • FFT $fftSize)",
-            spectrumDb = spectrumDb,
-            rtaBandsDb = rtaList,
+            spectrumDb = spectrumOut,
+            rtaBandsDb = rtaOut,
             peakLeftDb = peakLeftDb,
             peakRightDb = peakRightDb,
             rmsLeftDb = rmsLeftDb,
             rmsRightDb = rmsRightDb,
             stereoCorrelation = correlation,
-            phasePoints = phasePoints,
+            phasePoints = phaseOut,
             clippedLeft = clippedL,
             clippedRight = clippedR
         )
@@ -190,6 +268,7 @@ class FftAnalyzer {
             }
             fftReal = FloatArray(fftSize)
             fftImag = FloatArray(fftSize)
+            magDb = FloatArray(fftSize / 2)
         }
     }
 

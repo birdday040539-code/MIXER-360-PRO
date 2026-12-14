@@ -109,6 +109,11 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         val mbLow = StereoBiquad()
         val mbHigh = StereoBiquad()
         val exciterHp = StereoBiquad()
+        var lastExciterToneHz = -1f
+        var lastExciterSr = -1
+        var lastMbLowX = -1f
+        var lastMbHighX = -1f
+        var lastMbSr = -1
 
         fun reset() {
             delayBufL.fill(0f)
@@ -124,6 +129,26 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
             mbLow.resetState()
             mbHigh.resetState()
             exciterHp.resetState()
+            lastExciterToneHz = -1f
+            lastExciterSr = -1
+            lastMbLowX = -1f
+            lastMbHighX = -1f
+            lastMbSr = -1
+        }
+    }
+
+    // Pre-allocated scratch buffers reused on every audio callback (zero GC churn in real-time loop)
+    private var scratchSendSumL = FloatArray(2048)
+    private var scratchSendSumR = FloatArray(2048)
+    private var scratchFxL = FloatArray(2048)
+    private var scratchFxR = FloatArray(2048)
+
+    private fun ensureScratchCapacity(frames: Int) {
+        if (scratchSendSumL.size < frames) {
+            scratchSendSumL = FloatArray(frames)
+            scratchSendSumR = FloatArray(frames)
+            scratchFxL = FloatArray(frames)
+            scratchFxR = FloatArray(frames)
         }
     }
 
@@ -174,7 +199,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
     }
 
     fun updateFxSlots(slots: List<FxSlotParameters>) {
-        fxSlots = slots
+        fxSlots = ArrayList(slots)
     }
 
     fun updateMasterMixer(params: MasterMixerParameters) {
@@ -256,10 +281,13 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 }
             }
 
-            // Stage 5-7: 8-Slot Hybrid FX Rack (Insert & Send/Return)
+            // Stage 5-7: 8-Slot Hybrid FX Rack (Insert & Send/Return) using pre-allocated scratch buffers
             val slots = fxSlots
-            val sendSumL = FloatArray(frames)
-            val sendSumR = FloatArray(frames)
+            ensureScratchCapacity(frames)
+            val sendSumL = scratchSendSumL
+            val sendSumR = scratchSendSumR
+            val fxL = scratchFxL
+            val fxR = scratchFxR
             var hasSendReturn = false
 
             for (slotIdx in 0 until min(8, slots.size)) {
@@ -270,11 +298,17 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 if (slot.routingMode == FxRoutingMode.INSERT) {
                     processFxSlotInPlace(slot, runtime, left, right, frames, sr)
                 } else {
-                    hasSendReturn = true
+                    if (!hasSendReturn) {
+                        sendSumL.fill(0f, 0, frames)
+                        sendSumR.fill(0f, 0, frames)
+                        hasSendReturn = true
+                    }
                     val sendGain = dbToLinear(slot.sendLevelDb)
                     val retGain = dbToLinear(slot.returnLevelDb)
-                    val fxL = FloatArray(frames) { left[it] * sendGain }
-                    val fxR = FloatArray(frames) { right[it] * sendGain }
+                    for (i in 0 until frames) {
+                        fxL[i] = left[i] * sendGain
+                        fxR[i] = right[i] * sendGain
+                    }
                     processFxSlotInPlace(slot, runtime, fxL, fxR, frames, sr)
                     for (i in 0 until frames) {
                         sendSumL[i] += fxL[i] * retGain
@@ -493,7 +527,11 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 val toneHz = (params["toneHz"] ?: 3800f).coerceIn(800f, 12000f)
                 val warmth = ((params["warmth"] ?: 40f) / 100f).coerceIn(0f, 1f)
                 val ceiling = dbToLinear(params["ceilingDb"] ?: -1f)
-                rt.exciterHp.setHpf(toneHz, sr)
+                if (rt.lastExciterToneHz != toneHz || rt.lastExciterSr != sr) {
+                    rt.exciterHp.setHpf(toneHz, sr)
+                    rt.lastExciterToneHz = toneHz
+                    rt.lastExciterSr = sr
+                }
 
                 for (i in 0 until frames) {
                     val dryL = left[i]
@@ -514,8 +552,15 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 val midThresh = params["midCompDb"] ?: -16f
                 val highThresh = params["highCompDb"] ?: -18f
                 val ceiling = dbToLinear(params["ceilingDb"] ?: -0.5f)
-                rt.mbLow.setLpf(lowX, sr)
-                rt.mbHigh.setHpf(highX, sr)
+                if (rt.lastMbLowX != lowX || rt.lastMbSr != sr) {
+                    rt.mbLow.setLpf(lowX, sr)
+                    rt.lastMbLowX = lowX
+                }
+                if (rt.lastMbHighX != highX || rt.lastMbSr != sr) {
+                    rt.mbHigh.setHpf(highX, sr)
+                    rt.lastMbHighX = highX
+                }
+                rt.lastMbSr = sr
 
                 for (i in 0 until frames) {
                     val dryL = left[i]

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.engine.AndroidAudioDspEngine
 import com.example.audio.engine.EqMath
 import com.example.audio.engine.FxLibrary
+import com.example.audio.engine.GlobalAudioEffectController
 import com.example.audio.models.AnalyzerConfig
 import com.example.audio.models.AudioRouting
 import com.example.audio.models.AudioTrack
@@ -47,9 +48,11 @@ import kotlinx.coroutines.launch
 class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val deviceRepository = AudioDeviceRepository(application)
-    private val audioEngine = AndroidAudioDspEngine(application) { id ->
-        deviceRepository.findAudioDeviceInfo(id)
-    }
+    private val audioEngine = AndroidAudioDspEngine(
+        context = application,
+        deviceLookup = { id -> deviceRepository.findAudioDeviceInfo(id) }
+    )
+    private val globalAudioController = GlobalAudioEffectController()
     private val localMetadataHelper = LocalAudioPlayerController(application)
     private val database = MixerDatabase.getInstance(application)
     private val dataStore = SettingsDataStore(application)
@@ -77,6 +80,11 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             audioEngine.analyzerSnapshot.collect { snapshot ->
                 _uiState.update { it.copy(analyzerSnapshot = snapshot) }
+            }
+        }
+        viewModelScope.launch {
+            globalAudioController.snapshot.collect { snap ->
+                _uiState.update { it.copy(globalEqSnapshot = snap) }
             }
         }
         viewModelScope.launch {
@@ -191,6 +199,15 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         if (mode != SignalGeneratorMode.OFF) {
             showMessage("Oscillator active: ${mode.label} → 10-Stage DSP")
         }
+    }
+
+    fun toggleGlobalAudioEffect(enabled: Boolean) {
+        val state = _uiState.value
+        globalAudioController.setGlobalEqEnabled(
+            enabled = enabled,
+            peq = state.parametricEq,
+            geq = state.graphicEq
+        )
     }
 
     // --- PAGE 02: MUSIC PLAYER ---
@@ -338,10 +355,12 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.prepareAndPlayTrack(
             track = track,
             onDurationResolved = { dur ->
-                _uiState.update {
-                    it.copy(musicPlayer = it.musicPlayer.copy(durationMs = dur, isPlaying = true))
+                viewModelScope.launch {
+                    _uiState.update {
+                        it.copy(musicPlayer = it.musicPlayer.copy(durationMs = dur, isPlaying = true))
+                    }
+                    startProgressTicker()
                 }
-                startProgressTicker()
             },
             onCompleted = {
                 viewModelScope.launch { handleTrackCompletion() }
@@ -574,6 +593,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateParametricEqState(params: ParametricEqParameters) {
         _uiState.update { it.copy(parametricEq = params) }
         viewModelScope.launch { audioEngine.applyParametricEq(params) }
+        globalAudioController.syncConsoleEq(params, _uiState.value.graphicEq)
         scheduleConsolePersist()
     }
 
@@ -620,6 +640,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateGraphicEqState(params: GraphicEqParameters) {
         _uiState.update { it.copy(graphicEq = params) }
         viewModelScope.launch { audioEngine.applyGraphicEq(params) }
+        globalAudioController.syncConsoleEq(_uiState.value.parametricEq, params)
         scheduleConsolePersist()
     }
 
@@ -941,6 +962,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.applyGraphicEq(payload.graphicEq)
         audioEngine.applyAllFxSlots(slots)
         audioEngine.applyMasterMixer(payload.masterMixer)
+        globalAudioController.syncConsoleEq(payload.parametricEq, payload.graphicEq)
         if (persist) {
             repository.saveDspConfiguration(payload.dspConfig)
             repository.persistActiveConsoleSnapshot(payload)
@@ -958,6 +980,7 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopProgressTicker()
+        globalAudioController.release()
         audioEngine.release()
     }
 }

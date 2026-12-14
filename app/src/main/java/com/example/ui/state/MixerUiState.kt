@@ -1,6 +1,7 @@
 package com.example.ui.state
 
 import com.example.audio.engine.FxLibrary
+import com.example.audio.engine.GlobalEqSnapshot
 import com.example.audio.models.AnalyzerConfig
 import com.example.audio.models.AnalyzerSnapshot
 import com.example.audio.models.AudioDeviceDescriptor
@@ -24,6 +25,7 @@ data class MixerUiState(
     val selectedFxSlotIndex: Int = 0,
     val signalGeneratorMode: SignalGeneratorMode = SignalGeneratorMode.OFF,
     val engineStatus: AudioEngineStatus = AudioEngineStatus(),
+    val globalEqSnapshot: GlobalEqSnapshot = GlobalEqSnapshot(),
     val dspConfig: DspConfiguration = DspConfiguration(),
     val routing: AudioRouting = AudioRouting(),
     val availableOutputDevices: List<AudioDeviceDescriptor> = emptyList(),

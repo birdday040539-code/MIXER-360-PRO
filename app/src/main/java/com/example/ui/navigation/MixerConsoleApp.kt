@@ -67,6 +67,7 @@ import com.example.ui.state.MixerUiState
 import com.example.ui.state.MixerViewModel
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.SignalCoral
 import com.example.ui.theme.SignalCyan
 import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.StudioBorder
@@ -304,7 +305,8 @@ private fun StudioConsoleTopBar(
     onSelectPage: (MixerPage) -> Unit,
     onProbeEngine: () -> Unit
 ) {
-    val connected = uiState.engineStatus.connectionState == EngineConnectionState.CONNECTED
+    val conn = uiState.engineStatus.connectionState
+    val connected = conn == EngineConnectionState.CONNECTED
     Surface(
         color = StudioRackSurface,
         border = BorderStroke(1.dp, StudioBorder)
@@ -343,8 +345,16 @@ private fun StudioConsoleTopBar(
                     }
                 }
                 LedStatusPill(
-                    label = if (connected) "DSP LIVE" else "NOT CONNECTED",
-                    ledColor = if (connected) SignalEmerald else SignalAmber,
+                    label = when (conn) {
+                        EngineConnectionState.CONNECTED -> "DSP LIVE"
+                        EngineConnectionState.ERROR -> "ENGINE ERROR"
+                        else -> "NOT CONNECTED"
+                    },
+                    ledColor = when (conn) {
+                        EngineConnectionState.CONNECTED -> SignalEmerald
+                        EngineConnectionState.ERROR -> SignalCoral
+                        else -> SignalAmber
+                    },
                     onClick = onProbeEngine
                 )
             }
@@ -409,6 +419,7 @@ private fun MixerPageContent(
                 onNavigate = viewModel::navigateTo,
                 onProbeEngine = viewModel::toggleEngineConnection,
                 onSelectSignalGenerator = viewModel::setSignalGeneratorMode,
+                onToggleGlobalEq = viewModel::toggleGlobalAudioEffect,
                 onMasterVolumeChange = { vol -> viewModel.updateMasterMixer { it.copy(masterVolumeDb = vol) } },
                 onToggleMasterMute = { viewModel.updateMasterMixer { it.copy(muted = !it.muted) } },
                 onTogglePlayPause = viewModel::togglePlayPause

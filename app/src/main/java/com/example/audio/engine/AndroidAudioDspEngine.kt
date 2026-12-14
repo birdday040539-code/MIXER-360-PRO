@@ -30,19 +30,106 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
+ * Abstraction over [android.media.AudioTrack] so audio output error handling
+ * (including ERROR_DEAD_OBJECT, partial writes, and guaranteed release) can be
+ * verified deterministically in JVM / Robolectric tests as well as on real hardware.
+ */
+interface AudioOutputSink {
+    val actualBufferSizeFrames: Int
+    fun setPreferredDevice(device: AudioDeviceInfo?)
+    fun play()
+    fun writeFloat(buffer: FloatArray, offset: Int, count: Int): Int
+    fun stopAndRelease()
+}
+
+fun interface AudioOutputSinkFactory {
+    fun create(sampleRateHz: Int, minBlockFrames: Int, preferredDevice: AudioDeviceInfo?): AudioOutputSink
+}
+
+private class AndroidAudioTrackSink(
+    sampleRateHz: Int,
+    minBlockFrames: Int,
+    preferredDevice: AudioDeviceInfo?
+) : AudioOutputSink {
+    private val track: AudioTrack
+    override val actualBufferSizeFrames: Int
+
+    init {
+        val minBufBytes = AudioTrack.getMinBufferSize(
+            sampleRateHz,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_FLOAT
+        ).coerceAtLeast(minBlockFrames * 8)
+        val trackBufBytes = maxOf(minBufBytes, minBlockFrames * 4 * 2 * 4)
+
+        val built = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .setSampleRate(sampleRateHz)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+            )
+            .setBufferSizeInBytes(trackBufBytes)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        if (built.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { built.release() }
+            throw IllegalStateException("AudioTrack failed to initialize (state=${built.state})")
+        }
+        if (preferredDevice != null) {
+            built.preferredDevice = preferredDevice
+        }
+        track = built
+        actualBufferSizeFrames = track.bufferSizeInFrames.coerceAtLeast(minBlockFrames)
+    }
+
+    override fun setPreferredDevice(device: AudioDeviceInfo?) {
+        runCatching { track.preferredDevice = device }
+    }
+
+    override fun play() {
+        track.play()
+    }
+
+    override fun writeFloat(buffer: FloatArray, offset: Int, count: Int): Int {
+        return track.write(buffer, offset, count, AudioTrack.WRITE_BLOCKING)
+    }
+
+    override fun stopAndRelease() {
+        runCatching { track.pause() }
+        runCatching { track.flush() }
+        runCatching { track.stop() }
+        runCatching { track.release() }
+    }
+}
+
+/**
  * Real-time Kotlin Float32 Audio DSP Engine backed by MediaExtractor + MediaCodec + AudioTrack.
  * Processes all 10 console pipeline stages (Input Gain -> Parametric EQ -> 31-Band GEQ ->
- * 8-Slot FX Rack -> Main Mixer -> Master Comp/Limiter -> AudioTrack Output) and computes
- * live FFT/RTA/Peak/RMS/Stereo/Phase analyzer telemetry from processed PCM frames.
+ * 8-Slot FX Rack -> Main Mixer -> Master Comp/Limiter -> AudioTrack Output) and offloads
+ * FFT/RTA/Peak/RMS/Stereo/Phase computation to a background analyzer thread.
  */
 class AndroidAudioDspEngine(
     private val context: Context,
-    private val deviceLookup: (Int?) -> AudioDeviceInfo?
+    private val deviceLookup: (Int?) -> AudioDeviceInfo?,
+    private val sinkFactory: AudioOutputSinkFactory = AudioOutputSinkFactory { sr, frames, dev ->
+        AndroidAudioTrackSink(sr, frames, dev)
+    }
 ) : AudioEngineInterface, AnalyzerDataInterface {
 
     private val dspProcessor = RealTimeDspProcessor(48000)
@@ -79,8 +166,12 @@ class AndroidAudioDspEngine(
     @Volatile private var isEngineArmed = true
 
     @Volatile private var pendingSeekMs: Long = -1L
+    @Volatile private var pausedPositionMs: Long = 0L
     @Volatile private var currentPositionMs: Long = 0L
     @Volatile private var currentDurationMs: Long = 0L
+
+    @Volatile private var latestEstCpuPercent: Float = 0f
+    @Volatile private var latestEstLatencyMs: Float = 0f
 
     private var activeTrack: MixerAudioTrack? = null
     private var onTrackDurationResolved: ((Long) -> Unit)? = null
@@ -88,65 +179,76 @@ class AndroidAudioDspEngine(
     private var onPlaybackError: ((String) -> Unit)? = null
 
     private var workerThread: Thread? = null
+    private var analyzerThread: Thread? = null
     @Volatile private var threadRunning = false
+    private val workerGeneration = AtomicLong(0L)
+    private val activeWorkerCount = AtomicInteger(0)
 
+    @Volatile private var currentSink: AudioOutputSink? = null
     private val stateLock = Any()
 
     override suspend fun initializeEngine(config: DspConfiguration) {
-        dspConfig = config
-        dspProcessor.updateDspConfig(config)
-        isEngineArmed = true
-        val estLatencyMs = (config.bufferSizeFrames * 2f / config.sampleRateHz.coerceAtLeast(1)) * 1000f
-        _engineStatus.update {
-            it.copy(
-                connectionState = EngineConnectionState.CONNECTED,
-                backendName = "Kotlin Float32 AudioTrack DSP (Oboe C++ Upgrade Ready)",
-                sampleRateHz = config.sampleRateHz,
-                bufferSizeFrames = config.bufferSizeFrames,
-                latencyMs = estLatencyMs,
-                cpuLoadPercent = if (isAudioActive()) it.cpuLoadPercent ?: 0f else 0f,
-                statusMessage = if (isAudioActive()) {
-                    "DSP Engine Active • ${config.sampleRateHz / 1000.0} kHz"
-                } else {
-                    "DSP Engine Connected & Armed (Idle — Play Audio or Enable Oscillator)"
-                }
-            )
+        synchronized(stateLock) {
+            dspConfig = config
+            dspProcessor.updateDspConfig(config)
+            isEngineArmed = true
+            val estLatencyMs = estimateBufferLatencyMs(config.bufferSizeFrames, config.sampleRateHz)
+            latestEstLatencyMs = estLatencyMs
+            _engineStatus.update {
+                it.copy(
+                    connectionState = EngineConnectionState.CONNECTED,
+                    backendName = "Kotlin Float32 AudioTrack DSP (Oboe C++ Upgrade Ready)",
+                    sampleRateHz = config.sampleRateHz,
+                    bufferSizeFrames = config.bufferSizeFrames,
+                    latencyMs = estLatencyMs,
+                    cpuLoadPercent = if (isAudioActive()) it.cpuLoadPercent ?: 0f else 0f,
+                    statusMessage = if (isAudioActive()) {
+                        "DSP Engine Active • ${config.sampleRateHz / 1000.0} kHz"
+                    } else {
+                        "DSP Engine Connected & Armed (Idle — Play Audio or Enable Oscillator)"
+                    }
+                )
+            }
         }
     }
 
     override suspend fun shutdownEngine() {
-        stopPlaybackAndThread()
-        signalGenMode = SignalGeneratorMode.OFF
-        isEngineArmed = false
-        _engineStatus.update {
-            it.copy(
-                connectionState = EngineConnectionState.NOT_CONNECTED,
-                cpuLoadPercent = null,
-                latencyMs = null,
-                statusMessage = "DSP Engine Disconnected"
-            )
+        synchronized(stateLock) {
+            stopPlaybackAndThreadLocked()
+            signalGenMode = SignalGeneratorMode.OFF
+            isEngineArmed = false
+            _engineStatus.update {
+                it.copy(
+                    connectionState = EngineConnectionState.NOT_CONNECTED,
+                    cpuLoadPercent = null,
+                    latencyMs = null,
+                    statusMessage = "DSP Engine Disconnected"
+                )
+            }
+            emitIdleAnalyzerLocked()
         }
-        emitIdleAnalyzer()
     }
 
     override suspend fun applyDspConfiguration(config: DspConfiguration) {
-        val sampleRateChanged = dspConfig.sampleRateHz != config.sampleRateHz ||
-            dspConfig.bufferSizeFrames != config.bufferSizeFrames
-        dspConfig = config
-        dspProcessor.updateDspConfig(config)
-        if (isEngineArmed) {
-            val estLatencyMs = (config.bufferSizeFrames * 2f / config.sampleRateHz.coerceAtLeast(1)) * 1000f
-            _engineStatus.update {
-                it.copy(
-                    sampleRateHz = config.sampleRateHz,
-                    bufferSizeFrames = config.bufferSizeFrames,
-                    latencyMs = estLatencyMs
-                )
+        synchronized(stateLock) {
+            val sampleRateChanged = dspConfig.sampleRateHz != config.sampleRateHz ||
+                dspConfig.bufferSizeFrames != config.bufferSizeFrames
+            dspConfig = config
+            dspProcessor.updateDspConfig(config)
+            if (isEngineArmed) {
+                val estLatencyMs = estimateBufferLatencyMs(config.bufferSizeFrames, config.sampleRateHz)
+                latestEstLatencyMs = estLatencyMs
+                _engineStatus.update {
+                    it.copy(
+                        sampleRateHz = config.sampleRateHz,
+                        bufferSizeFrames = config.bufferSizeFrames,
+                        latencyMs = estLatencyMs
+                    )
+                }
             }
-        }
-        if (sampleRateChanged && isAudioActive()) {
-            // Restart audio thread cleanly at new sample rate / buffer size
-            restartWorkerIfActive()
+            if (sampleRateChanged && isAudioActive()) {
+                restartWorkerIfActiveLocked()
+            }
         }
     }
 
@@ -159,17 +261,21 @@ class AndroidAudioDspEngine(
     }
 
     override suspend fun applyFxSlot(slot: FxSlotParameters) {
-        val updated = fxSlotsState.toMutableList()
-        if (slot.slotIndex in updated.indices) {
-            updated[slot.slotIndex] = slot
-            fxSlotsState = updated
-            dspProcessor.updateFxSlots(updated)
+        synchronized(stateLock) {
+            val updated = fxSlotsState.toMutableList()
+            if (slot.slotIndex in updated.indices) {
+                updated[slot.slotIndex] = slot
+                fxSlotsState = updated
+                dspProcessor.updateFxSlots(updated)
+            }
         }
     }
 
     fun applyAllFxSlots(slots: List<FxSlotParameters>) {
-        fxSlotsState = slots
-        dspProcessor.updateFxSlots(slots)
+        synchronized(stateLock) {
+            fxSlotsState = ArrayList(slots)
+            dspProcessor.updateFxSlots(fxSlotsState)
+        }
     }
 
     override suspend fun applyMasterMixer(params: MasterMixerParameters) {
@@ -178,10 +284,7 @@ class AndroidAudioDspEngine(
 
     override suspend fun applyAudioRouting(routing: AudioRouting) {
         selectedDeviceId = routing.selectedOutputDeviceId
-        currentAudioTrack?.let { track ->
-            val info = deviceLookup(selectedDeviceId)
-            track.preferredDevice = info
-        }
+        currentSink?.setPreferredDevice(deviceLookup(selectedDeviceId))
     }
 
     override suspend fun resetClipIndicators() {
@@ -203,13 +306,15 @@ class AndroidAudioDspEngine(
     // --- Transport & Signal Generator Control ---
 
     fun setSignalGeneratorMode(mode: SignalGeneratorMode) {
-        signalGenMode = mode
-        if (mode != SignalGeneratorMode.OFF) {
-            isEngineArmed = true
-            ensureWorkerRunning()
-        } else if (!isFilePlaying) {
-            stopWorkerThread()
-            emitIdleAnalyzer()
+        synchronized(stateLock) {
+            signalGenMode = mode
+            if (mode != SignalGeneratorMode.OFF) {
+                isEngineArmed = true
+                ensureWorkerRunningLocked()
+            } else if (!isFilePlaying) {
+                stopWorkerThreadLocked()
+                emitIdleAnalyzerLocked()
+            }
         }
     }
 
@@ -220,147 +325,208 @@ class AndroidAudioDspEngine(
         onError: (String) -> Unit
     ) {
         synchronized(stateLock) {
-            stopWorkerThread()
+            stopWorkerThreadLocked()
             activeTrack = track
             onTrackDurationResolved = onDurationResolved
             onTrackCompleted = onCompleted
             onPlaybackError = onError
+            pausedPositionMs = 0L
             currentPositionMs = 0L
             currentDurationMs = track.durationMs
             pendingSeekMs = -1L
             isFilePlaying = true
             isEngineArmed = true
             dspProcessor.resetAllStates()
-            startWorkerThread()
+            startWorkerThreadLocked()
         }
     }
 
     fun pauseFilePlayback() {
-        isFilePlaying = false
-        if (signalGenMode == SignalGeneratorMode.OFF) {
-            stopWorkerThread()
-            emitIdleAnalyzer()
+        synchronized(stateLock) {
+            if (isFilePlaying) {
+                pausedPositionMs = currentPositionMs
+            }
+            isFilePlaying = false
+            if (signalGenMode == SignalGeneratorMode.OFF) {
+                stopWorkerThreadLocked()
+                emitIdleAnalyzerLocked()
+            }
         }
     }
 
     fun resumeFilePlayback(): Boolean {
-        if (activeTrack == null) return false
-        isFilePlaying = true
-        isEngineArmed = true
-        ensureWorkerRunning()
-        return true
+        synchronized(stateLock) {
+            if (activeTrack == null) return false
+            // If worker thread stopped while paused, restore extractor position via pendingSeekMs
+            if (!threadRunning && pendingSeekMs < 0L && pausedPositionMs > 0L) {
+                pendingSeekMs = pausedPositionMs
+            }
+            isFilePlaying = true
+            isEngineArmed = true
+            ensureWorkerRunningLocked()
+            return true
+        }
     }
 
     fun seekTo(positionMs: Long) {
         val safePos = positionMs.coerceAtLeast(0L)
-        currentPositionMs = safePos
-        pendingSeekMs = safePos
+        synchronized(stateLock) {
+            currentPositionMs = safePos
+            pausedPositionMs = safePos
+            pendingSeekMs = safePos
+        }
     }
 
     fun stopFilePlayback() {
         synchronized(stateLock) {
             isFilePlaying = false
             activeTrack = null
+            pausedPositionMs = 0L
             currentPositionMs = 0L
+            pendingSeekMs = -1L
             if (signalGenMode == SignalGeneratorMode.OFF) {
-                stopWorkerThread()
-                emitIdleAnalyzer()
+                stopWorkerThreadLocked()
+                emitIdleAnalyzerLocked()
             }
         }
     }
 
     fun getCurrentPositionMs(): Long = currentPositionMs
     fun hasActiveTrack(uriString: String): Boolean = activeTrack?.uriString == uriString
+
+    internal fun getPausedPositionMsForTest(): Long = pausedPositionMs
+    internal fun getPendingSeekMsForTest(): Long = pendingSeekMs
+    internal fun getActiveWorkerCountForTest(): Int = activeWorkerCount.get()
+
     fun release() {
-        stopPlaybackAndThread()
+        synchronized(stateLock) {
+            stopPlaybackAndThreadLocked()
+        }
     }
 
     private fun isAudioActive(): Boolean = isFilePlaying || signalGenMode != SignalGeneratorMode.OFF
 
-    private fun stopPlaybackAndThread() {
+    private fun stopPlaybackAndThreadLocked() {
         isFilePlaying = false
         activeTrack = null
-        stopWorkerThread()
+        pausedPositionMs = 0L
+        currentPositionMs = 0L
+        pendingSeekMs = -1L
+        stopWorkerThreadLocked()
     }
 
-    private fun restartWorkerIfActive() {
-        synchronized(stateLock) {
-            if (isAudioActive()) {
-                val resumePos = currentPositionMs
-                stopWorkerThread()
-                if (isFilePlaying && resumePos > 0L) {
-                    pendingSeekMs = resumePos
-                }
-                startWorkerThread()
+    private fun restartWorkerIfActiveLocked() {
+        if (isAudioActive()) {
+            val resumePos = currentPositionMs
+            stopWorkerThreadLocked()
+            if (isFilePlaying && resumePos > 0L) {
+                pausedPositionMs = resumePos
+                pendingSeekMs = resumePos
             }
+            startWorkerThreadLocked()
         }
     }
 
-    private fun ensureWorkerRunning() {
-        synchronized(stateLock) {
-            if (!threadRunning) {
-                startWorkerThread()
-            }
+    private fun ensureWorkerRunningLocked() {
+        val alive = workerThread?.isAlive == true
+        if (!threadRunning || !alive) {
+            startWorkerThreadLocked()
         }
     }
 
-    private fun startWorkerThread() {
+    private fun startWorkerThreadLocked() {
+        // Guarantee old worker is completely stopped before starting a new thread
+        stopWorkerThreadLocked()
+        val generation = workerGeneration.incrementAndGet()
         threadRunning = true
-        val t = Thread({ runAudioLoop() }, "Mixer360-DSP-Thread")
-        workerThread = t
-        t.start()
+
+        val analyzer = Thread({ runAnalyzerLoop(generation) }, "Mixer360-Analyzer-Thread").apply {
+            isDaemon = true
+        }
+        analyzerThread = analyzer
+        analyzer.start()
+
+        val worker = Thread({ runAudioLoop(generation) }, "Mixer360-DSP-Thread")
+        workerThread = worker
+        worker.start()
     }
 
-    private fun stopWorkerThread() {
+    private fun stopWorkerThreadLocked() {
         threadRunning = false
-        val t = workerThread
+        workerGeneration.incrementAndGet()
+
+        // Unblock any blocking AudioTrack.write before joining
+        val sinkToUnblock = currentSink
+        sinkToUnblock?.stopAndRelease()
+        currentSink = null
+
+        val oldWorker = workerThread
         workerThread = null
-        if (t != null && t !== Thread.currentThread()) {
+        if (oldWorker != null && oldWorker !== Thread.currentThread()) {
+            oldWorker.interrupt()
             try {
-                t.join(600L)
+                oldWorker.join(1500L)
+                if (oldWorker.isAlive) {
+                    oldWorker.interrupt()
+                    oldWorker.join(1000L)
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+
+        val oldAnalyzer = analyzerThread
+        analyzerThread = null
+        if (oldAnalyzer != null && oldAnalyzer !== Thread.currentThread()) {
+            oldAnalyzer.interrupt()
+            try {
+                oldAnalyzer.join(500L)
             } catch (_: InterruptedException) {
             }
         }
     }
 
-    @Volatile private var currentAudioTrack: AudioTrack? = null
+    private fun runAnalyzerLoop(generation: Long) {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+        while (threadRunning && workerGeneration.get() == generation) {
+            try {
+                val snap = fftAnalyzer.analyzePendingIfReady(analyzerConfig)
+                if (snap != null && threadRunning && workerGeneration.get() == generation) {
+                    _analyzerSnapshot.value = snap
+                    val sr = dspConfig.sampleRateHz
+                    val frames = dspConfig.bufferSizeFrames
+                    _engineStatus.update { status ->
+                        if (status.connectionState == EngineConnectionState.ERROR) {
+                            status
+                        } else {
+                            status.copy(
+                                connectionState = EngineConnectionState.CONNECTED,
+                                cpuLoadPercent = latestEstCpuPercent,
+                                latencyMs = latestEstLatencyMs,
+                                sampleRateHz = sr,
+                                bufferSizeFrames = frames,
+                                statusMessage = "DSP Engine Active • ${sr / 1000.0} kHz • $frames frames"
+                            )
+                        }
+                    }
+                }
+                Thread.sleep(33L)
+            } catch (_: InterruptedException) {
+                break
+            } catch (_: Throwable) {
+                // Keep analyzer resilient without crashing audio
+            }
+        }
+    }
 
-    private fun runAudioLoop() {
+    private fun runAudioLoop(generation: Long) {
+        activeWorkerCount.incrementAndGet()
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
 
         val sr = dspConfig.sampleRateHz.coerceIn(44100, 96000)
         dspProcessor.setSampleRate(sr)
         val blockFrames = dspConfig.bufferSizeFrames.coerceIn(128, 2048)
 
-        val minBufBytes = AudioTrack.getMinBufferSize(
-            sr,
-            AudioFormat.CHANNEL_OUT_STEREO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        ).coerceAtLeast(blockFrames * 8)
-        val trackBufBytes = maxOf(minBufBytes, blockFrames * 4 * 2 * 4)
-
-        val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setSampleRate(sr)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build()
-            )
-            .setBufferSizeInBytes(trackBufBytes)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
-        deviceLookup(selectedDeviceId)?.let { audioTrack.preferredDevice = it }
-        currentAudioTrack = audioTrack
-        audioTrack.play()
-
+        var sink: AudioOutputSink? = null
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
         var codecSampleRate = sr
@@ -373,6 +539,14 @@ class AndroidAudioDspEngine(
         var fifoRead = 0
         var fifoWrite = 0
         var fifoCount = 0
+
+        fun closeDecoder() {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor?.release() }
+            codec = null
+            extractor = null
+        }
 
         fun openDecoder(track: MixerAudioTrack): Boolean {
             return try {
@@ -410,8 +584,10 @@ class AndroidAudioDspEngine(
                 codec = mc
                 sawInputEos = false
                 sawOutputEos = false
-                if (pendingSeekMs >= 0L) {
-                    ex.seekTo(pendingSeekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                val seekMs = pendingSeekMs
+                if (seekMs >= 0L) {
+                    ex.seekTo(seekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    currentPositionMs = seekMs
                     pendingSeekMs = -1L
                 }
                 true
@@ -421,43 +597,51 @@ class AndroidAudioDspEngine(
             }
         }
 
-        fun closeDecoder() {
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            runCatching { extractor?.release() }
-            codec = null
-            extractor = null
-        }
-
-        val trackToDecode = if (isFilePlaying) activeTrack else null
-        if (trackToDecode != null) {
-            if (!openDecoder(trackToDecode)) {
-                isFilePlaying = false
-            }
-        }
-
-        val leftBuf = FloatArray(blockFrames)
-        val rightBuf = FloatArray(blockFrames)
-        val interleavedOut = FloatArray(blockFrames * 2)
-
-        var oscPhase = 0.0
-        var pinkB0 = 0f; var pinkB1 = 0f; var pinkB2 = 0f
-        var lastAnalyzerEmitNs = 0L
-        var resamplePos = 0.0
-        var lastSrcL = 0f; var lastSrcR = 0f
-        var curSrcL = 0f; var curSrcR = 0f
-
         try {
-            while (threadRunning && isAudioActive()) {
+            val preferredDev = deviceLookup(selectedDeviceId)
+            sink = sinkFactory.create(sr, blockFrames, preferredDev)
+            if (workerGeneration.get() != generation || !threadRunning) {
+                sink.stopAndRelease()
+                return
+            }
+            currentSink = sink
+            latestEstLatencyMs = ((sink.actualBufferSizeFrames + blockFrames).toFloat() / sr.toFloat()) * 1000f
+            sink.play()
+
+            val trackToDecode = if (isFilePlaying) activeTrack else null
+            if (trackToDecode != null) {
+                if (!openDecoder(trackToDecode)) {
+                    isFilePlaying = false
+                    if (signalGenMode == SignalGeneratorMode.OFF) {
+                        return
+                    }
+                }
+            }
+
+            val leftBuf = FloatArray(blockFrames)
+            val rightBuf = FloatArray(blockFrames)
+            val interleavedOut = FloatArray(blockFrames * 2)
+
+            var oscPhase = 0.0
+            var pinkB0 = 0f; var pinkB1 = 0f; var pinkB2 = 0f
+            var resamplePos = 0.0
+            var lastSrcL = 0f; var lastSrcR = 0f
+            var curSrcL = 0f; var curSrcR = 0f
+            var lastTelemetryTimeNs = 0L
+
+            while (threadRunning && workerGeneration.get() == generation && isAudioActive()) {
                 val frameStartNs = System.nanoTime()
 
                 leftBuf.fill(0f)
                 rightBuf.fill(0f)
 
-                // Handle File Decoding when active
                 if (isFilePlaying && activeTrack != null) {
-                    if (codec == null && !sawOutputEos) {
-                        openDecoder(activeTrack!!)
+                    val activeT = activeTrack
+                    if (codec == null && !sawOutputEos && activeT != null) {
+                        if (!openDecoder(activeT)) {
+                            isFilePlaying = false
+                            if (signalGenMode == SignalGeneratorMode.OFF) break
+                        }
                     }
 
                     val seekTarget = pendingSeekMs
@@ -468,9 +652,9 @@ class AndroidAudioDspEngine(
                         fifoRead = 0; fifoWrite = 0; fifoCount = 0
                         sawInputEos = false; sawOutputEos = false
                         currentPositionMs = seekTarget
+                        pausedPositionMs = seekTarget
                     }
 
-                    // Pump MediaCodec until we have enough decoded stereo samples
                     val ratio = codecSampleRate.toDouble() / sr.toDouble()
                     val neededStereoFloats = ((blockFrames * ratio).toInt() + 16) * 2
                     val mc = codec
@@ -553,7 +737,6 @@ class AndroidAudioDspEngine(
                         }
                     }
 
-                    // Pull & linearly resample from FIFO into leftBuf / rightBuf
                     val step = codecSampleRate.toDouble() / sr.toDouble()
                     for (i in 0 until blockFrames) {
                         while (resamplePos >= 1.0 && fifoCount >= 2) {
@@ -577,6 +760,7 @@ class AndroidAudioDspEngine(
                     if (sawOutputEos && fifoCount < 2) {
                         closeDecoder()
                         isFilePlaying = false
+                        pausedPositionMs = 0L
                         onTrackCompleted?.invoke()
                         if (signalGenMode == SignalGeneratorMode.OFF) break
                     }
@@ -585,7 +769,7 @@ class AndroidAudioDspEngine(
                 // Mix Built-In Console Signal Generator when active
                 val gen = signalGenMode
                 if (gen != SignalGeneratorMode.OFF) {
-                    val amp = 0.22f // ~ -13 dBFS clean studio reference headroom
+                    val amp = 0.22f
                     when (gen) {
                         SignalGeneratorMode.SINE_440 -> {
                             val inc = 2.0 * PI * 440.0 / sr
@@ -616,7 +800,6 @@ class AndroidAudioDspEngine(
                             }
                         }
                         SignalGeneratorMode.CHORD_PAD -> {
-                            // Warm A-minor 9 stereo studio reference chord (110, 220, 261.63, 329.63, 493.88 Hz)
                             val incBase = 2.0 * PI * 110.0 / sr
                             for (i in 0 until blockFrames) {
                                 val p1 = sin(oscPhase)
@@ -635,51 +818,98 @@ class AndroidAudioDspEngine(
                     }
                 }
 
-                // Process all 10 DSP Console Stages!
+                // Process all 10 DSP Console Stages (zero heap allocations)
                 dspProcessor.processBlock(leftBuf, rightBuf, blockFrames)
 
-                // Interleave to AudioTrack Float32 stereo output
+                // Interleave to Float32 output buffer
                 var outIdx = 0
                 for (i in 0 until blockFrames) {
                     interleavedOut[outIdx++] = leftBuf[i]
                     interleavedOut[outIdx++] = rightBuf[i]
                 }
 
-                val processNanos = System.nanoTime() - frameStartNs
-                val budgetNanos = (blockFrames.toDouble() / sr.toDouble() * 1_000_000_000.0).coerceAtLeast(1.0)
-                val cpuPct = ((processNanos / budgetNanos) * 100.0).toFloat().coerceIn(0.1f, 99.9f)
-
+                // Estimated DSP loop budget % (does not block AudioTrack)
                 val nowNs = System.nanoTime()
-                if (nowNs - lastAnalyzerEmitNs >= 33_000_000L) { // ~30 Hz UI meter/FFT refresh
-                    lastAnalyzerEmitNs = nowNs
-                    val snap = fftAnalyzer.analyzeBlock(leftBuf, rightBuf, blockFrames, sr, analyzerConfig)
-                    _analyzerSnapshot.value = snap
-                    val latencyMs = (blockFrames * 2f / sr.toFloat()) * 1000f
-                    _engineStatus.update {
-                        it.copy(
-                            connectionState = EngineConnectionState.CONNECTED,
-                            cpuLoadPercent = cpuPct,
-                            latencyMs = latencyMs,
-                            sampleRateHz = sr,
-                            bufferSizeFrames = blockFrames,
-                            statusMessage = "DSP Engine Active • ${sr / 1000.0} kHz • $blockFrames frames"
-                        )
-                    }
+                if (frameStartNs - lastTelemetryTimeNs >= 30_000_000L) {
+                    lastTelemetryTimeNs = frameStartNs
+                    val processNanos = nowNs - frameStartNs
+                    val budgetNanos = (blockFrames.toDouble() / sr.toDouble() * 1_000_000_000.0).coerceAtLeast(1.0)
+                    latestEstCpuPercent = ((processNanos / budgetNanos) * 100.0).toFloat().coerceIn(0.1f, 99.9f)
                 }
 
-                audioTrack.write(interleavedOut, 0, blockFrames * 2, AudioTrack.WRITE_BLOCKING)
+                // Lock-free zero-allocation handoff to background Analyzer Thread
+                fftAnalyzer.offerAudioFrames(leftBuf, rightBuf, blockFrames, sr)
+
+                // Write full interleaved buffer to AudioTrack with complete error & partial-write handling
+                var writeOffset = 0
+                val totalFloats = blockFrames * 2
+                var writeFailed = false
+                while (writeOffset < totalFloats && threadRunning && workerGeneration.get() == generation && isAudioActive()) {
+                    val written = sink.writeFloat(interleavedOut, writeOffset, totalFloats - writeOffset)
+                    if (written < 0) {
+                        val errMsg = when (written) {
+                            AudioTrack.ERROR_DEAD_OBJECT ->
+                                "Audio output error: ERROR_DEAD_OBJECT ($written) — Audio device disconnected"
+                            AudioTrack.ERROR_INVALID_OPERATION ->
+                                "Audio output error: ERROR_INVALID_OPERATION ($written)"
+                            AudioTrack.ERROR_BAD_VALUE ->
+                                "Audio output error: ERROR_BAD_VALUE ($written)"
+                            else ->
+                                "AudioTrack write failure ($written)"
+                        }
+                        handleAudioOutputError(errMsg)
+                        writeFailed = true
+                        break
+                    } else if (written == 0) {
+                        Thread.sleep(2L)
+                    } else {
+                        writeOffset += written
+                    }
+                }
+                if (writeFailed) break
+            }
+        } catch (_: InterruptedException) {
+            // Expected during clean stop
+        } catch (t: Throwable) {
+            // Only report unexpected failure if not caused by an explicit stop
+            if (threadRunning && workerGeneration.get() == generation) {
+                handleAudioOutputError(t.message ?: "AudioTrack initialization / playback failed")
             }
         } finally {
             closeDecoder()
-            currentAudioTrack = null
-            runCatching { audioTrack.pause() }
-            runCatching { audioTrack.flush() }
-            runCatching { audioTrack.stop() }
-            runCatching { audioTrack.release() }
+            if (currentSink === sink) {
+                currentSink = null
+            }
+            runCatching { sink?.stopAndRelease() }
+            activeWorkerCount.decrementAndGet()
         }
     }
 
-    private fun emitIdleAnalyzer() {
+    private fun handleAudioOutputError(message: String) {
+        threadRunning = false
+        isFilePlaying = false
+        signalGenMode = SignalGeneratorMode.OFF
+        val floor = analyzerConfig.dbRangeFloor
+        fftAnalyzer.resetMeters(floor)
+        _analyzerSnapshot.value = AnalyzerSnapshot(
+            hasAudioSignal = false,
+            statusText = "AUDIO ENGINE ERROR",
+            rtaBandsDb = List(31) { floor },
+            clippedLeft = _analyzerSnapshot.value.clippedLeft,
+            clippedRight = _analyzerSnapshot.value.clippedRight
+        )
+        _engineStatus.update {
+            it.copy(
+                connectionState = EngineConnectionState.ERROR,
+                cpuLoadPercent = null,
+                latencyMs = null,
+                statusMessage = message
+            )
+        }
+        onPlaybackError?.invoke(message)
+    }
+
+    private fun emitIdleAnalyzerLocked() {
         val floor = analyzerConfig.dbRangeFloor
         fftAnalyzer.resetMeters(floor)
         _analyzerSnapshot.value = AnalyzerSnapshot(
@@ -689,17 +919,21 @@ class AndroidAudioDspEngine(
             clippedLeft = _analyzerSnapshot.value.clippedLeft,
             clippedRight = _analyzerSnapshot.value.clippedRight
         )
-        if (isEngineArmed) {
+        if (isEngineArmed && _engineStatus.value.connectionState != EngineConnectionState.ERROR) {
             val sr = dspConfig.sampleRateHz
             val frames = dspConfig.bufferSizeFrames
             _engineStatus.update {
                 it.copy(
                     connectionState = EngineConnectionState.CONNECTED,
                     cpuLoadPercent = 0f,
-                    latencyMs = (frames * 2f / sr.coerceAtLeast(1)) * 1000f,
+                    latencyMs = estimateBufferLatencyMs(frames, sr),
                     statusMessage = "DSP Engine Connected & Armed (Idle)"
                 )
             }
         }
+    }
+
+    private fun estimateBufferLatencyMs(frames: Int, sampleRateHz: Int): Float {
+        return (frames * 2f / sampleRateHz.coerceAtLeast(1)) * 1000f
     }
 }

@@ -34,6 +34,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import com.example.audio.engine.GlobalEqState
 import com.example.audio.models.EngineConnectionState
 import com.example.audio.models.PlayerSourceMode
 import com.example.audio.models.SignalGeneratorMode
@@ -76,13 +79,19 @@ fun DashboardScreen(
     onNavigate: (MixerPage) -> Unit,
     onProbeEngine: () -> Unit,
     onSelectSignalGenerator: (SignalGeneratorMode) -> Unit,
+    onToggleGlobalEq: (Boolean) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onToggleMasterMute: () -> Unit,
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isConnected = uiState.engineStatus.connectionState == EngineConnectionState.CONNECTED
-    val statusColor = if (isConnected) SignalEmerald else SignalAmber
+    val connState = uiState.engineStatus.connectionState
+    val isConnected = connState == EngineConnectionState.CONNECTED
+    val statusColor = when (connState) {
+        EngineConnectionState.CONNECTED -> SignalEmerald
+        EngineConnectionState.ERROR -> SignalCoral
+        else -> SignalAmber
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
@@ -193,35 +202,95 @@ fun DashboardScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // CPU / Latency / Target DSP telemetry
+                    // Estimated DSP Load / Estimated Latency / Target Sample Rate telemetry
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val isSignalLive = uiState.analyzerSnapshot.hasAudioSignal
                         TelemetryReadoutBox(
-                            label = "CPU LOAD",
+                            label = "EST. DSP LOAD",
                             value = uiState.engineStatus.cpuLoadPercent?.let {
                                 String.format(java.util.Locale.US, "%.1f%%", it)
                             } ?: "-- %",
-                            sub = if (isConnected) "DSP Active" else "Not Connected",
-                            accent = if (isConnected) SignalEmerald else TextMuted,
+                            sub = when {
+                                connState == EngineConnectionState.ERROR -> "Engine Error"
+                                !isConnected -> "Not Connected"
+                                isSignalLive -> "~Thread Budget"
+                                else -> "Armed Idle"
+                            },
+                            accent = if (isConnected) SignalEmerald else if (connState == EngineConnectionState.ERROR) SignalCoral else TextMuted,
                             modifier = Modifier.weight(1f)
                         )
                         TelemetryReadoutBox(
-                            label = "LATENCY",
+                            label = "EST. LATENCY",
                             value = uiState.engineStatus.latencyMs?.let {
-                                String.format(java.util.Locale.US, "%.1f ms", it)
+                                String.format(java.util.Locale.US, "~%.1f ms", it)
                             } ?: "-- ms",
-                            sub = "${uiState.dspConfig.bufferSizeFrames} frames",
+                            sub = "Est. (${uiState.dspConfig.bufferSizeFrames} fr)",
                             accent = if (isConnected) SignalCyan else TextMuted,
                             modifier = Modifier.weight(1f)
                         )
                         TelemetryReadoutBox(
                             label = "TARGET SR",
                             value = "${uiState.dspConfig.sampleRateHz / 1000.0}k",
-                            sub = "Float32 Ready",
+                            sub = "Float32 DSP",
                             accent = SignalCyan,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // External Audio Session 0 EQ (Strictly separated from Local Float32 DSP)
+            item {
+                val gEq = uiState.globalEqSnapshot
+                val gColor = when (gEq.state) {
+                    GlobalEqState.CONTROL_ACTIVE -> SignalEmerald
+                    GlobalEqState.NO_CONTROL -> SignalAmber
+                    GlobalEqState.UNSUPPORTED -> SignalCoral
+                    GlobalEqState.OFF -> TextSecondary
+                }
+                StudioModuleCard(
+                    title = "EXTERNAL AUDIO (SESSION 0 EQ)",
+                    subtitle = "Android AudioEffect • Separate from Local Float32 DSP (Device-Dependent)",
+                    accentColor = gColor,
+                    headerAction = {
+                        LedStatusPill(
+                            label = if (gEq.hasControl && gEq.effectEnabled) "CONTROL OK" else gEq.state.name,
+                            ledColor = gColor,
+                            isActive = gEq.requestedEnabled
+                        )
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = gEq.state.label,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = gColor
+                            )
+                            Text(
+                                text = gEq.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = gEq.requestedEnabled,
+                            onCheckedChange = onToggleGlobalEq,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = StudioInsetWell,
+                                checkedTrackColor = gColor
+                            ),
+                            modifier = Modifier.testTag("global_eq_switch")
                         )
                     }
                 }
