@@ -19,9 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.แก้ไข
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.บันทึก
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,12 +76,12 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun PresetSettingsScreen(
     uiState: MixerUiState,
-    onบันทึกพรีเซ็ต: (String) -> Unit,
-    onโหลดพรีเซ็ต: (PresetEntity) -> Unit,
-    onRenameพรีเซ็ต: (Long, String) -> Unit,
-    onDeleteพรีเซ็ต: (Long) -> Unit,
-    onบันทึกScene: (String) -> Unit,
-    onโหลดScene: (SceneEntity) -> Unit,
+    onSavePreset: (String) -> Unit,
+    onLoadPreset: (PresetEntity) -> Unit,
+    onRenamePreset: (Long, String) -> Unit,
+    onDeletePreset: (Long) -> Unit,
+    onSaveScene: (String) -> Unit,
+    onLoadScene: (SceneEntity) -> Unit,
     onRenameScene: (Long, String) -> Unit,
     onDeleteScene: (Long) -> Unit,
     onUpdateDspConfig: ((DspConfiguration) -> DspConfiguration) -> Unit,
@@ -104,8 +104,8 @@ fun PresetSettingsScreen(
         // Presets Manager (Room SQLite Persisted)
         item {
             StudioModuleCard(
-                title = "09 CONSOLE ตั้งค่า (${uiState.presets.size})",
-                subtitle = "Persisted locally in Room SQLite • Captures อีควอไลเซอร์, กราฟิก อีควอไลเซอร์, เอฟเฟกต์ & มิกเซอร์",
+                title = "09 พรีเซ็ตคอนโซล (${uiState.presets.size})",
+                subtitle = "บันทึกในเครื่องด้วย Room SQLite • เก็บค่า EQ, GEQ, เอฟเฟกต์ และมาสเตอร์",
                 accentColor = SignalCyan
             ) {
                 Row(
@@ -131,7 +131,7 @@ fun PresetSettingsScreen(
                     Button(
                         onClick = {
                             if (newPresetName.isNotBlank()) {
-                                onบันทึกPreset(newPresetName)
+                                onSavePreset(newPresetName)
                                 newPresetName = ""
                             }
                         },
@@ -144,7 +144,7 @@ fun PresetSettingsScreen(
                             .height(52.dp)
                             .testTag("save_preset_button")
                     ) {
-                        Icon(Icons.Default.บันทึก, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("บันทึก")
                     }
@@ -180,7 +180,7 @@ fun PresetSettingsScreen(
                                     )
                                 }
                                 OutlinedButton(
-                                    onClick = { onโหลดPreset(preset) },
+                                    onClick = { onLoadPreset(preset) },
                                     border = BorderStroke(1.dp, SignalEmerald.copy(alpha = 0.6f)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.testTag("load_preset_${preset.id}")
@@ -196,7 +196,7 @@ fun PresetSettingsScreen(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.แก้ไข, contentDescription = "เปลี่ยนชื่อพรีเซ็ต", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = "เปลี่ยนชื่อพรีเซ็ต", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onDeletePreset(preset.id) },
@@ -241,7 +241,7 @@ fun PresetSettingsScreen(
                     Button(
                         onClick = {
                             if (newSceneName.isNotBlank()) {
-                                onบันทึกScene(newSceneName)
+                                onSaveScene(newSceneName)
                                 newSceneName = ""
                             }
                         },
@@ -254,7 +254,7 @@ fun PresetSettingsScreen(
                             .height(52.dp)
                             .testTag("save_scene_button")
                     ) {
-                        Icon(Icons.Default.บันทึก, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("บันทึก")
                     }
@@ -297,7 +297,7 @@ fun PresetSettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedButton(
-                                    onClick = { onโหลดScene(scene) },
+                                    onClick = { onLoadScene(scene) },
                                     border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.6f)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
@@ -310,7 +310,7 @@ fun PresetSettingsScreen(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.แก้ไข, contentDescription = "เปลี่ยนชื่อฉาก", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = "เปลี่ยนชื่อฉาก", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onDeleteScene(scene.id) },
@@ -381,12 +381,12 @@ fun PresetSettingsScreen(
                 SettingSwitchRow(
                     label = "โหมดประสิทธิภาพความหน่วงต่ำ",
                     checked = dsp.lowLatencyMode,
-                    onตรวจสอบedChange = { c -> onUpdateDspConfig { it.copy(lowLatencyMode = c) } }
+                    onCheckedChange = { c -> onUpdateDspConfig { it.copy(lowLatencyMode = c) } }
                 )
                 SettingSwitchRow(
                     label = "ความละเอียด DSP ภายใน Float32",
                     checked = dsp.float32Processing,
-                    onตรวจสอบedChange = { c -> onUpdateDspConfig { it.copy(float32Processing = c) } }
+                    onCheckedChange = { c -> onUpdateDspConfig { it.copy(float32Processing = c) } }
                 )
             }
         }
@@ -402,22 +402,22 @@ fun PresetSettingsScreen(
                 SettingSwitchRow(
                     label = "แสดงค่าตัวเลข dB",
                     checked = ui.showDbReadouts,
-                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(showDbReadouts = c) } }
+                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(showDbReadouts = c) } }
                 )
                 SettingSwitchRow(
                     label = "ค้างค่าพีคบนมิเตอร์",
                     checked = ui.meterPeakHold,
-                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(meterPeakHold = c) } }
+                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(meterPeakHold = c) } }
                 )
                 SettingSwitchRow(
                     label = "โหมดเฟดเดอร์แบบกระชับ",
                     checked = ui.compactFaders,
-                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(compactFaders = c) } }
+                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(compactFaders = c) } }
                 )
                 SettingSwitchRow(
                     label = "เปิดหน้าจอค้างในโหมดสตูดิโอ",
                     checked = ui.keepScreenOn,
-                    onตรวจสอบedChange = { c -> onUpdateUiSettings { it.copy(keepScreenOn = c) } }
+                    onCheckedChange = { c -> onUpdateUiSettings { it.copy(keepScreenOn = c) } }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("หน้าเริ่มต้น", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
@@ -452,7 +452,7 @@ fun PresetSettingsScreen(
                 }
             ) {
                 Text(
-                    text = "Build 001 establishes all 9 interactive console screens, mathematical อีควอไลเซอร์ response visualization, 8-slot เอฟเฟกต์ architecture, Room/DataStore persistence, and DSP-ready interfaces for Build 002 Native Kotlin + C++ / Oboe DSP integration.",
+                    text = "Build 001 establishes all 9 interactive console screens, mathematical EQ response visualization, 8-slot FX architecture, Room/DataStore persistence, and DSP-ready interfaces for Build 002 Native Kotlin + C++ / Oboe DSP integration.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -532,7 +532,7 @@ fun PresetSettingsScreen(
 private fun SettingSwitchRow(
     label: String,
     checked: Boolean,
-    onตรวจสอบedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -544,7 +544,7 @@ private fun SettingSwitchRow(
         Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
-            onตรวจสอบedChange = onตรวจสอบedChange,
+            onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = StudioInsetWell,
                 checkedTrackColor = SignalCyan
