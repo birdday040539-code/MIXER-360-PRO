@@ -1,10 +1,8 @@
 package com.example.ui.pages.dashboard
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
@@ -27,8 +26,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -40,27 +39,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import com.example.audio.engine.GlobalEqState
+import com.example.audio.models.BassEnhancerParams
+import com.example.audio.models.BassProfile
 import com.example.audio.models.EngineConnectionState
+import com.example.audio.models.EqBandId
 import com.example.audio.models.PlayerSourceMode
 import com.example.audio.models.SignalGeneratorMode
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
 import com.example.ui.components.StudioModuleCard
+import com.example.ui.components.X32ChannelStrip
 import com.example.ui.navigation.MixerPage
 import com.example.ui.state.MixerUiState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.SignalCoral
 import com.example.ui.theme.SignalCyan
 import com.example.ui.theme.SignalEmerald
@@ -71,6 +72,7 @@ import com.example.ui.theme.StudioInsetWell
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -80,8 +82,18 @@ fun DashboardScreen(
     onProbeEngine: () -> Unit,
     onSelectSignalGenerator: (SignalGeneratorMode) -> Unit,
     onToggleGlobalEq: (Boolean) -> Unit,
+    onInputGainChange: (Float) -> Unit,
+    onPeqLowGainChange: (Float) -> Unit,
+    onTogglePeqBypass: () -> Unit,
+    onFx1SendChange: (Float) -> Unit,
+    onToggleFx1Enabled: () -> Unit,
+    onMasterCompThreshChange: (Float) -> Unit,
+    onToggleMasterComp: () -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onToggleMasterMute: () -> Unit,
+    onUpdateBassEnhancer: ((BassEnhancerParams) -> BassEnhancerParams) -> Unit,
+    onApplyBassProfile: (BassProfile) -> Unit,
+    onSelectStereoFocus: (String) -> Unit,
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,85 +112,134 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("page_01_dashboard"),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Console Branding & Audio Engine Status Banner
+            // 1. X32 CONSOLE BAY — LIVE 6-STRIP MIXING SURFACE & METER BUS
+            item {
+                X32MixingBayCard(
+                    uiState = uiState,
+                    isWide = isWide,
+                    onNavigate = onNavigate,
+                    onProbeEngine = onProbeEngine,
+                    onInputGainChange = onInputGainChange,
+                    onUpdateBassEnhancer = onUpdateBassEnhancer,
+                    onPeqLowGainChange = onPeqLowGainChange,
+                    onTogglePeqBypass = onTogglePeqBypass,
+                    onFx1SendChange = onFx1SendChange,
+                    onToggleFx1Enabled = onToggleFx1Enabled,
+                    onMasterCompThreshChange = onMasterCompThreshChange,
+                    onToggleMasterComp = onToggleMasterComp,
+                    onMasterVolumeChange = onMasterVolumeChange,
+                    onToggleMasterMute = onToggleMasterMute,
+                    onSelectStereoFocus = onSelectStereoFocus
+                )
+            }
+
+            // 2. X32 ENGINE CORE, TELEMETRY & TEST OSCILLATOR DECK
             item {
                 StudioModuleCard(
-                    title = "MIXER 360 PRO",
-                    subtitle = "Mobile Digital Audio Studio • Build 001 UI Framework",
+                    title = "CONSOLE ENGINE & OSCILLATOR",
+                    subtitle = "Float32 DSP Core • ${uiState.routing.outputBus.label} • ${uiState.routing.selectedOutputDeviceName}",
                     accentColor = statusColor,
                     headerAction = {
-                        LedStatusPill(
-                            label = uiState.engineStatus.connectionState.badgeText,
-                            ledColor = statusColor,
-                            isActive = true,
-                            onClick = onProbeEngine
-                        )
+                        OutlinedButton(
+                            onClick = onProbeEngine,
+                            modifier = Modifier.testTag("probe_engine_button"),
+                            border = BorderStroke(1.dp, StudioBorder),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Toggle Audio Engine",
+                                modifier = Modifier.size(15.dp),
+                                tint = SignalCyan
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (isConnected) "Standby" else "Connect", fontSize = 11.sp, color = SignalCyan)
+                        }
                     }
                 ) {
                     Surface(
                         color = StudioInsetWell,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, StudioBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Cable,
-                                    contentDescription = "Audio engine status",
-                                    tint = statusColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "AUDIO ENGINE: ${uiState.engineStatus.connectionState.badgeText}",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = statusColor
-                                    )
-                                    Text(
-                                        text = uiState.engineStatus.statusMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Cable,
+                                contentDescription = "Audio engine status",
+                                tint = statusColor,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedButton(
-                                onClick = onProbeEngine,
-                                modifier = Modifier.testTag("probe_engine_button"),
-                                border = BorderStroke(1.dp, StudioBorder),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Toggle Engine",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = SignalCyan
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ENGINE: ${uiState.engineStatus.connectionState.badgeText}",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = statusColor
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isConnected) "Standby" else "Connect", fontSize = 11.sp, color = SignalCyan)
+                                Text(
+                                    text = uiState.engineStatus.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    // Built-in Console Oscillator / Test Signal
+                    // Estimated DSP Telemetry Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isSignalLive = uiState.analyzerSnapshot.hasAudioSignal
+                        TelemetryReadoutBox(
+                            label = "EST. DSP LOAD",
+                            value = uiState.engineStatus.cpuLoadPercent?.let {
+                                String.format(Locale.US, "%.1f%%", it)
+                            } ?: "-- %",
+                            sub = when {
+                                connState == EngineConnectionState.ERROR -> "Engine Error"
+                                !isConnected -> "Not Connected"
+                                isSignalLive -> "~Thread Budget"
+                                else -> "Armed Idle"
+                            },
+                            accent = if (isConnected) SignalEmerald else if (connState == EngineConnectionState.ERROR) SignalCoral else TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryReadoutBox(
+                            label = "EST. LATENCY",
+                            value = uiState.engineStatus.latencyMs?.let {
+                                String.format(Locale.US, "~%.1f ms", it)
+                            } ?: "-- ms",
+                            sub = "Est. (${uiState.dspConfig.bufferSizeFrames} fr)",
+                            accent = if (isConnected) SignalCyan else TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryReadoutBox(
+                            label = "SAMPLE RATE",
+                            value = "${uiState.dspConfig.sampleRateHz / 1000.0}k",
+                            sub = "Float32 DSP",
+                            accent = SignalAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Text(
-                        text = "CONSOLE OSCILLATOR (REAL DSP TEST AUDIO)",
+                        text = "CONSOLE OSCILLATOR (TEST SIGNAL)",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
                         color = TextSecondary
@@ -199,50 +260,10 @@ fun DashboardScreen(
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Estimated DSP Load / Estimated Latency / Target Sample Rate telemetry
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val isSignalLive = uiState.analyzerSnapshot.hasAudioSignal
-                        TelemetryReadoutBox(
-                            label = "EST. DSP LOAD",
-                            value = uiState.engineStatus.cpuLoadPercent?.let {
-                                String.format(java.util.Locale.US, "%.1f%%", it)
-                            } ?: "-- %",
-                            sub = when {
-                                connState == EngineConnectionState.ERROR -> "Engine Error"
-                                !isConnected -> "Not Connected"
-                                isSignalLive -> "~Thread Budget"
-                                else -> "Armed Idle"
-                            },
-                            accent = if (isConnected) SignalEmerald else if (connState == EngineConnectionState.ERROR) SignalCoral else TextMuted,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TelemetryReadoutBox(
-                            label = "EST. LATENCY",
-                            value = uiState.engineStatus.latencyMs?.let {
-                                String.format(java.util.Locale.US, "~%.1f ms", it)
-                            } ?: "-- ms",
-                            sub = "Est. (${uiState.dspConfig.bufferSizeFrames} fr)",
-                            accent = if (isConnected) SignalCyan else TextMuted,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TelemetryReadoutBox(
-                            label = "TARGET SR",
-                            value = "${uiState.dspConfig.sampleRateHz / 1000.0}k",
-                            sub = "Float32 DSP",
-                            accent = SignalCyan,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
             }
 
-            // External Audio Session 0 EQ (Strictly separated from Local Float32 DSP)
+            // 3. EXTERNAL AUDIO SESSION 0 EQ (Strictly separated from Local Float32 DSP)
             item {
                 val gEq = uiState.globalEqSnapshot
                 val gColor = when (gEq.state) {
@@ -296,53 +317,90 @@ fun DashboardScreen(
                 }
             }
 
-            // Input / Output Meters & Master Level
+            // 4. SUB-BASS & PUNCH QUICK PRESET STRIP
             item {
-                if (isWide) {
+                val bass = uiState.masterMixer.bassEnhancer
+                StudioModuleCard(
+                    title = "SUB-BASS & PUNCH RACK",
+                    subtitle = "${bass.profileName} • ${bass.centerFreqHz.toInt()} Hz • Drive ${bass.harmonicDrivePercent.toInt()}% • Punch ${bass.punchPercent.toInt()}%",
+                    accentColor = if (bass.enabled) SignalCoral else TextMuted,
+                    headerAction = {
+                        LedStatusPill(
+                            label = if (bass.enabled) "BASS ON" else "BYPASS",
+                            ledColor = if (bass.enabled) SignalCoral else SignalAmber,
+                            isActive = bass.enabled,
+                            onClick = { onUpdateBassEnhancer { it.copy(enabled = !it.enabled) } },
+                            modifier = Modifier.testTag("dashboard_bass_toggle")
+                        )
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BassProfile.entries.forEach { profile ->
+                            val selected = bass.enabled && bass.profileName == profile.displayName
+                            ConsoleToggleChip(
+                                label = profile.displayName,
+                                checked = selected,
+                                activeColor = SignalCoral,
+                                testTag = "dashboard_bass_profile_${profile.name}",
+                                onClick = { onApplyBassProfile(profile) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        InputOutputMeterCard(
-                            uiState = uiState,
-                            onOpenAnalyzer = { onNavigate(MixerPage.ANALYZER) },
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = "SUB BOOST: +${String.format(Locale.US, "%.1f", bass.subBoostDb)} dB @ ${bass.centerFreqHz.toInt()} Hz",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = if (bass.enabled) SignalCoral else TextSecondary
                         )
-                        MasterLevelQuickCard(
-                            uiState = uiState,
-                            onMasterVolumeChange = onMasterVolumeChange,
-                            onToggleMute = onToggleMasterMute,
-                            onOpenMaster = { onNavigate(MixerPage.MASTER_MIXER) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedButton(
+                            onClick = { onNavigate(MixerPage.MASTER_MIXER) },
+                            border = BorderStroke(1.dp, StudioBorder),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Master Rack", fontSize = 11.sp, color = SignalCyan)
+                        }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InputOutputMeterCard(
-                            uiState = uiState,
-                            onOpenAnalyzer = { onNavigate(MixerPage.ANALYZER) }
-                        )
-                        MasterLevelQuickCard(
-                            uiState = uiState,
-                            onMasterVolumeChange = onMasterVolumeChange,
-                            onToggleMute = onToggleMasterMute,
-                            onOpenMaster = { onNavigate(MixerPage.MASTER_MIXER) }
-                        )
-                    }
+                    Slider(
+                        value = bass.subBoostDb,
+                        onValueChange = { db ->
+                            onUpdateBassEnhancer {
+                                it.copy(enabled = true, subBoostDb = db, profileName = "Custom")
+                            }
+                        },
+                        valueRange = 0f..15f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = SignalCoral,
+                            activeTrackColor = SignalCoral,
+                            inactiveTrackColor = StudioInsetWell
+                        ),
+                        modifier = Modifier.testTag("dashboard_bass_boost_slider")
+                    )
                 }
             }
 
-            // Current Music & EQ Status
+            // 5. CURRENT MUSIC & EQ STATUS
             item {
                 if (isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         CurrentMusicCard(
                             uiState = uiState,
                             onTogglePlayPause = onTogglePlayPause,
-                            onOpenPlayer = { onNavigate(MixerPage.MUSIC_PLAYER) },
+                            onOpenPlayer = { onNavigate(MixerPage.AUDIO_EFFECTS) },
                             modifier = Modifier.weight(1f)
                         )
                         EqStatusCard(
@@ -353,11 +411,11 @@ fun DashboardScreen(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CurrentMusicCard(
                             uiState = uiState,
                             onTogglePlayPause = onTogglePlayPause,
-                            onOpenPlayer = { onNavigate(MixerPage.MUSIC_PLAYER) }
+                            onOpenPlayer = { onNavigate(MixerPage.AUDIO_EFFECTS) }
                         )
                         EqStatusCard(
                             uiState = uiState,
@@ -368,12 +426,12 @@ fun DashboardScreen(
                 }
             }
 
-            // FX Rack Status
+            // 6. FX RACK MATRIX
             item {
                 val activeFxCount = uiState.fxSlots.count { it.enabled }
                 StudioModuleCard(
-                    title = "FX RACK STATUS",
-                    subtitle = "$activeFxCount / ${uiState.fxSlots.size} Slots Enabled • Hybrid Insert / Send",
+                    title = "FX RACK BUS ($activeFxCount/${uiState.fxSlots.size} ACTIVE)",
+                    subtitle = "Hybrid Insert / Send-Return Effects Processing",
                     accentColor = SignalViolet,
                     headerAction = {
                         OutlinedButton(
@@ -396,9 +454,9 @@ fun DashboardScreen(
                                 color = if (slot.enabled) StudioChannelStrip else StudioInsetWell,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (slot.enabled) SignalViolet.copy(alpha = 0.6f) else StudioBorder
+                                    if (slot.enabled) SignalViolet.copy(alpha = 0.65f) else StudioBorder
                                 ),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -425,12 +483,12 @@ fun DashboardScreen(
                 }
             }
 
-            // Quick Access to all 9 pages
+            // 7. QUICK ACCESS TO ALL CONSOLE PAGES
             item {
                 StudioModuleCard(
                     title = "CONSOLE MODULE MATRIX",
-                    subtitle = "Direct access to all 9 MIXER 360 PRO pages",
-                    accentColor = SignalCyan
+                    subtitle = "Direct jump to all X32 processing racks",
+                    accentColor = SignalAmber
                 ) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -442,7 +500,7 @@ fun DashboardScreen(
                                 onClick = { onNavigate(page) },
                                 color = StudioChannelStrip,
                                 border = BorderStroke(1.dp, StudioBorder),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 modifier = Modifier
                                     .width(156.dp)
                                     .testTag("quick_access_${page.routeId}")
@@ -454,7 +512,7 @@ fun DashboardScreen(
                                     Icon(
                                         imageVector = page.icon,
                                         contentDescription = page.fullTitle,
-                                        tint = SignalCyan,
+                                        tint = SignalAmber,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -463,7 +521,7 @@ fun DashboardScreen(
                                             text = "P0${page.pageNumber}",
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 9.sp,
-                                            color = SignalAmber
+                                            color = SignalCyan
                                         )
                                         Text(
                                             text = page.shortLabel,
@@ -484,6 +542,262 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun X32MixingBayCard(
+    uiState: MixerUiState,
+    isWide: Boolean,
+    onNavigate: (MixerPage) -> Unit,
+    onProbeEngine: () -> Unit,
+    onInputGainChange: (Float) -> Unit,
+    onUpdateBassEnhancer: ((BassEnhancerParams) -> BassEnhancerParams) -> Unit,
+    onPeqLowGainChange: (Float) -> Unit,
+    onTogglePeqBypass: () -> Unit,
+    onFx1SendChange: (Float) -> Unit,
+    onToggleFx1Enabled: () -> Unit,
+    onMasterCompThreshChange: (Float) -> Unit,
+    onToggleMasterComp: () -> Unit,
+    onMasterVolumeChange: (Float) -> Unit,
+    onToggleMasterMute: () -> Unit,
+    onSelectStereoFocus: (String) -> Unit
+) {
+    val showDb = uiState.uiSettings.showDbReadouts
+    val faderHeight = if (uiState.uiSettings.compactFaders) 118.dp else 148.dp
+    val dsp = uiState.dspConfig
+    val bass = uiState.masterMixer.bassEnhancer
+    val peqLow = uiState.parametricEq.bands.firstOrNull { it.id == EqBandId.LOW }
+    val fx1 = uiState.fxSlots.firstOrNull()
+    val comp = uiState.masterMixer.compressor
+    val master = uiState.masterMixer
+    val snap = uiState.analyzerSnapshot
+
+    StudioModuleCard(
+        title = "X32 MIXING CONSOLE BAY",
+        subtitle = "Drag Faders • Double-Tap 0 dB • Tap SEL / Scribble Strip to Edit Rack",
+        accentColor = SignalAmber,
+        headerAction = {
+            LedStatusPill(
+                label = if (master.muted) "MAIN MUTED" else "MAIN ON AIR",
+                ledColor = if (master.muted) SignalCoral else SignalEmerald,
+                isActive = true,
+                onClick = onToggleMasterMute,
+                modifier = Modifier.testTag("dashboard_main_mute_pill")
+            )
+        }
+    ) {
+        val stripScroll = rememberScrollState()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (isWide) Modifier else Modifier.horizontalScroll(stripScroll)),
+            horizontalArrangement = if (isWide) Arrangement.SpaceEvenly else Arrangement.spacedBy(8.dp)
+        ) {
+            // CH01: INPUT TRIM / ENGINE LIVE
+            X32ChannelStrip(
+                channelCode = "CH01",
+                title = "IN TRIM",
+                subtitle = "GAIN",
+                scribbleColor = SignalCyan,
+                value = dsp.inputGainDb,
+                valueRange = -18f..12f,
+                defaultValue = 0f,
+                valueText = String.format(Locale.US, "%+.1f dB", dsp.inputGainDb),
+                isChannelActive = uiState.engineStatus.connectionState == EngineConnectionState.CONNECTED,
+                activeButtonLabel = "ENG ON",
+                inactiveButtonLabel = "STBY",
+                activeButtonColor = SignalEmerald,
+                onToggleActive = onProbeEngine,
+                onValueChange = onInputGainChange,
+                onSelectChannel = { onNavigate(MixerPage.PRESETS_SETTINGS) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch01_trim"
+            )
+
+            // CH02: SUB-BASS ENGINE
+            X32ChannelStrip(
+                channelCode = "CH02",
+                title = "SUB BASS",
+                subtitle = "${bass.centerFreqHz.toInt()}Hz",
+                scribbleColor = SignalCoral,
+                value = bass.subBoostDb,
+                valueRange = 0f..15f,
+                defaultValue = 6f,
+                valueText = String.format(Locale.US, "+%.1f dB", bass.subBoostDb),
+                isChannelActive = bass.enabled,
+                activeButtonLabel = "BASS ON",
+                inactiveButtonLabel = "BYPASS",
+                activeButtonColor = SignalCoral,
+                onToggleActive = { onUpdateBassEnhancer { it.copy(enabled = !it.enabled) } },
+                onValueChange = { db ->
+                    onUpdateBassEnhancer { it.copy(enabled = true, subBoostDb = db, profileName = "Custom") }
+                },
+                onSelectChannel = { onNavigate(MixerPage.MASTER_MIXER) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch02_bass"
+            )
+
+            // CH03: PEQ LOW BAND
+            X32ChannelStrip(
+                channelCode = "CH03",
+                title = "PEQ LOW",
+                subtitle = "${(peqLow?.frequencyHz ?: 80f).toInt()}Hz",
+                scribbleColor = SignalAmber,
+                value = peqLow?.gainDb ?: 0f,
+                valueRange = -18f..18f,
+                defaultValue = 0f,
+                valueText = String.format(Locale.US, "%+.1f dB", peqLow?.gainDb ?: 0f),
+                isChannelActive = !uiState.parametricEq.bypassed,
+                activeButtonLabel = "PEQ ON",
+                inactiveButtonLabel = "BYPASS",
+                activeButtonColor = SignalAmber,
+                onToggleActive = onTogglePeqBypass,
+                onValueChange = onPeqLowGainChange,
+                onSelectChannel = { onNavigate(MixerPage.PARAMETRIC_EQ) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch03_peq"
+            )
+
+            // CH04: FX1 SEND BUS
+            X32ChannelStrip(
+                channelCode = "CH04",
+                title = "FX1 SEND",
+                subtitle = fx1?.fxType?.displayName?.take(7) ?: "FX1",
+                scribbleColor = SignalViolet,
+                value = fx1?.sendLevelDb ?: -12f,
+                valueRange = -60f..6f,
+                defaultValue = -12f,
+                valueText = String.format(Locale.US, "%+.1f dB", fx1?.sendLevelDb ?: -12f),
+                isChannelActive = fx1?.enabled == true,
+                activeButtonLabel = "FX1 ON",
+                inactiveButtonLabel = "OFF",
+                activeButtonColor = SignalViolet,
+                onToggleActive = onToggleFx1Enabled,
+                onValueChange = onFx1SendChange,
+                onSelectChannel = { onNavigate(MixerPage.FX_RACK) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch04_fx1"
+            )
+
+            // CH05: BUS COMPRESSOR THRESHOLD
+            X32ChannelStrip(
+                channelCode = "CH05",
+                title = "BUS COMP",
+                subtitle = "THRESH",
+                scribbleColor = SignalBlue,
+                value = comp.thresholdDb,
+                valueRange = -40f..0f,
+                defaultValue = -16f,
+                valueText = String.format(Locale.US, "%+.1f dB", comp.thresholdDb),
+                isChannelActive = comp.enabled,
+                activeButtonLabel = "COMP ON",
+                inactiveButtonLabel = "BYPASS",
+                activeButtonColor = SignalBlue,
+                onToggleActive = onToggleMasterComp,
+                onValueChange = onMasterCompThreshChange,
+                onSelectChannel = { onNavigate(MixerPage.MASTER_MIXER) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch05_comp"
+            )
+
+            // MAIN L/R MASTER FADER
+            X32ChannelStrip(
+                channelCode = "MAIN",
+                title = "MAIN L/R",
+                subtitle = "MASTER",
+                scribbleColor = SignalEmerald,
+                value = master.masterVolumeDb,
+                valueRange = -60f..10f,
+                defaultValue = 0f,
+                valueText = if (master.muted) "MUTED" else String.format(Locale.US, "%+.1f dB", master.masterVolumeDb),
+                isChannelActive = !master.muted,
+                activeButtonLabel = "ON AIR",
+                inactiveButtonLabel = "MUTED",
+                activeButtonColor = SignalCoral,
+                invertToggleColor = true,
+                onToggleActive = onToggleMasterMute,
+                onValueChange = onMasterVolumeChange,
+                onSelectChannel = { onNavigate(MixerPage.MASTER_MIXER) },
+                faderHeight = faderHeight,
+                showDbReadout = showDb,
+                testTagPrefix = "x32_ch_main"
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = StudioBorder)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // X32 Stereo L/R Isolation Routing Bar
+        val sep = master.stereoSeparation
+        val isLeftOnly = !sep.leftMuted && sep.rightMuted
+        val isRightOnly = sep.leftMuted && !sep.rightMuted
+        val isStereo = !sep.leftMuted && !sep.rightMuted && kotlin.math.abs(master.balance) < 0.05f
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "STEREO MONITOR BUS",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                color = TextSecondary
+            )
+            OutlinedButton(
+                onClick = { onNavigate(MixerPage.ANALYZER) },
+                border = BorderStroke(1.dp, StudioBorder),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+            ) {
+                Text("RTA Analyzer", fontSize = 11.sp, color = SignalCyan)
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ConsoleToggleChip(
+                label = "L ONLY",
+                checked = isLeftOnly,
+                activeColor = SignalCyan,
+                testTag = "dashboard_lr_left",
+                onClick = { onSelectStereoFocus("LEFT") }
+            )
+            ConsoleToggleChip(
+                label = "STEREO",
+                checked = isStereo,
+                activeColor = SignalEmerald,
+                testTag = "dashboard_lr_stereo",
+                onClick = { onSelectStereoFocus("CENTER") }
+            )
+            ConsoleToggleChip(
+                label = "R ONLY",
+                checked = isRightOnly,
+                activeColor = SignalViolet,
+                testTag = "dashboard_lr_right",
+                onClick = { onSelectStereoFocus("RIGHT") }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Live L/R Meter Bridge Strip
+        StudioLevelMeterBar(channelLabel = "IN L", levelDb = snap.peakLeftDb, clipped = snap.clippedLeft)
+        Spacer(modifier = Modifier.height(4.dp))
+        StudioLevelMeterBar(channelLabel = "IN R", levelDb = snap.peakRightDb, clipped = snap.clippedRight)
+        Spacer(modifier = Modifier.height(4.dp))
+        StudioLevelMeterBar(channelLabel = "OUT L", levelDb = snap.rmsLeftDb, clipped = snap.clippedLeft)
+        Spacer(modifier = Modifier.height(4.dp))
+        StudioLevelMeterBar(channelLabel = "OUT R", levelDb = snap.rmsRightDb, clipped = snap.clippedRight)
+    }
+}
+
+@Composable
 private fun TelemetryReadoutBox(
     label: String,
     value: String,
@@ -494,10 +808,10 @@ private fun TelemetryReadoutBox(
     Surface(
         modifier = modifier,
         color = StudioInsetWell,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, StudioBorder)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(9.dp)) {
             Text(
                 text = label,
                 fontFamily = JetBrainsMonoFontFamily,
@@ -509,7 +823,7 @@ private fun TelemetryReadoutBox(
                 text = value,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 color = accent
             )
             Text(
@@ -519,104 +833,6 @@ private fun TelemetryReadoutBox(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-@Composable
-private fun InputOutputMeterCard(
-    uiState: MixerUiState,
-    onOpenAnalyzer: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val snap = uiState.analyzerSnapshot
-    StudioModuleCard(
-        title = "INPUT / OUTPUT LEVEL METERS",
-        subtitle = if (snap.hasAudioSignal) "Live Signal Telemetry" else "Standby — Engine Not Connected",
-        accentColor = SignalEmerald,
-        modifier = modifier,
-        headerAction = {
-            OutlinedButton(
-                onClick = onOpenAnalyzer,
-                border = BorderStroke(1.dp, StudioBorder),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text("Analyzer", fontSize = 11.sp, color = SignalCyan)
-            }
-        }
-    ) {
-        StudioLevelMeterBar(channelLabel = "IN L", levelDb = snap.peakLeftDb, clipped = snap.clippedLeft)
-        Spacer(modifier = Modifier.height(6.dp))
-        StudioLevelMeterBar(channelLabel = "IN R", levelDb = snap.peakRightDb, clipped = snap.clippedRight)
-        Spacer(modifier = Modifier.height(8.dp))
-        StudioLevelMeterBar(channelLabel = "OUT L", levelDb = snap.rmsLeftDb, clipped = snap.clippedLeft)
-        Spacer(modifier = Modifier.height(6.dp))
-        StudioLevelMeterBar(channelLabel = "OUT R", levelDb = snap.rmsRightDb, clipped = snap.clippedRight)
-    }
-}
-
-@Composable
-private fun MasterLevelQuickCard(
-    uiState: MixerUiState,
-    onMasterVolumeChange: (Float) -> Unit,
-    onToggleMute: () -> Unit,
-    onOpenMaster: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val master = uiState.masterMixer
-    val dbText = if (master.muted) "MUTED" else String.format(java.util.Locale.US, "%+.1f dB", master.masterVolumeDb)
-    StudioModuleCard(
-        title = "MASTER LEVEL",
-        subtitle = "${uiState.routing.outputBus.label} • ${uiState.routing.selectedOutputDeviceName}",
-        accentColor = if (master.muted) SignalCoral else SignalCyan,
-        modifier = modifier,
-        headerAction = {
-            LedStatusPill(
-                label = if (master.muted) "MUTED" else "MUTE",
-                ledColor = SignalCoral,
-                isActive = master.muted,
-                onClick = onToggleMute
-            )
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = dbText,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = if (master.muted) SignalCoral else SignalCyan
-            )
-            OutlinedButton(
-                onClick = onOpenMaster,
-                border = BorderStroke(1.dp, StudioBorder),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text("Master Console", fontSize = 11.sp, color = TextPrimary)
-            }
-        }
-        Slider(
-            value = master.masterVolumeDb,
-            onValueChange = onMasterVolumeChange,
-            valueRange = -60f..10f,
-            colors = SliderDefaults.colors(
-                thumbColor = SignalCyan,
-                activeTrackColor = SignalCyan,
-                inactiveTrackColor = StudioInsetWell
-            ),
-            modifier = Modifier.testTag("dashboard_master_slider")
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("-60 dB", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextMuted)
-            Text("0 dB UNITY", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SignalAmber)
-            Text("+10 dB", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextMuted)
         }
     }
 }
@@ -727,7 +943,7 @@ private fun EqStatusCard(
                 onClick = onOpenPeq,
                 modifier = Modifier.weight(1f),
                 color = StudioChannelStrip,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, if (!peq.bypassed) SignalCyan.copy(alpha = 0.5f) else StudioBorder)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
@@ -755,7 +971,7 @@ private fun EqStatusCard(
                 onClick = onOpenGeq,
                 modifier = Modifier.weight(1f),
                 color = StudioChannelStrip,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, if (!geq.bypassed) SignalCyan.copy(alpha = 0.5f) else StudioBorder)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {

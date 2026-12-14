@@ -176,6 +176,17 @@ object EqMath {
                 ParametricBand(EqBandId.HIGH, 10000f, 3.0f, 0.8f, true)
             ),
             activePresetName = "Live Punch"
+        ),
+        "Deep Sub Bass" to ParametricEqParameters(
+            hpf = FilterPassConfig(enabled = true, frequencyHz = 28f),
+            lpf = FilterPassConfig(enabled = false, frequencyHz = 18000f),
+            bands = listOf(
+                ParametricBand(EqBandId.LOW, 52f, 8.5f, 0.75f, true),
+                ParametricBand(EqBandId.LOW_MID, 140f, 3.0f, 1.0f, true),
+                ParametricBand(EqBandId.HIGH_MID, 2600f, 1.5f, 1.2f, true),
+                ParametricBand(EqBandId.HIGH, 11500f, 2.0f, 0.8f, true)
+            ),
+            activePresetName = "Deep Sub Bass"
         )
     )
 
@@ -204,6 +215,18 @@ object EqMath {
             0f, -1f, -1.5f, -2f, -2f, -1.5f, -1f, -0.5f,
             0f, 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f,
             4f, 4.5f, 5f, 4.5f, 3.5f, 2.5f, 1.5f
+        ),
+        "Sub Bass Boost" to listOf(
+            4f, 6.5f, 8.5f, 9.5f, 9.0f, 7.5f, 5.5f, 3.5f,
+            1.5f, 0f, -1f, -1.5f, -1f, 0f, 0f, 0.5f,
+            0.5f, 0.5f, 1f, 1.5f, 2f, 2f, 2.5f, 2.5f,
+            2f, 2f, 1.5f, 1.5f, 1f, 0.5f, 0f
+        ),
+        "Club & EDM" to listOf(
+            5f, 7.5f, 9f, 8.5f, 7f, 5.5f, 4f, 2.5f,
+            1f, -1f, -2f, -2.5f, -2f, -1f, 0f, 0.5f,
+            1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4f,
+            3.5f, 3f, 2.5f, 2f, 1.5f, 1f, 0.5f
         )
     )
 

@@ -4,6 +4,7 @@ import com.example.audio.engine.FftAnalyzer
 import com.example.audio.engine.FxLibrary
 import com.example.audio.engine.RealTimeDspProcessor
 import com.example.audio.models.AnalyzerConfig
+import com.example.audio.models.BassEnhancerParams
 import com.example.audio.models.EqBandId
 import com.example.audio.models.FilterPassConfig
 import com.example.audio.models.FxRoutingMode
@@ -14,6 +15,7 @@ import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.OutputBus
 import com.example.audio.models.ParametricBand
 import com.example.audio.models.ParametricEqParameters
+import com.example.audio.models.StereoSeparationParams
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -280,5 +282,96 @@ class DspAndFftTest {
         dsp.processBlock(midL, midR, frames)
         val midRms = rms(midL.copyOfRange(1024, frames))
         assertTrue("Expected 1 kHz to be attenuated by SUB_OUT 120 Hz LPF, got RMS=$midRms", midRms < 0.02f)
+    }
+
+    @Test
+    fun dspProcessor_bassEnhancerBoostsSubAndHarmonicsWithoutMuddyingHighs() {
+        val sr = 48000
+        val frames = 4096
+        val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false),
+                bassEnhancer = BassEnhancerParams(
+                    enabled = true,
+                    centerFreqHz = 60f,
+                    subBoostDb = 10f,
+                    harmonicDrivePercent = 70f,
+                    punchPercent = 80f,
+                    subMonoFocus = true
+                )
+            )
+        )
+
+        // 60 Hz sub signal should receive substantial boost + punch
+        val drySub = generateSine(60f, sr, frames, 0.12f)
+        val drySubRms = rms(drySub)
+        val lSub = drySub.copyOf()
+        val rSub = drySub.copyOf()
+        dsp.processBlock(lSub, rSub, frames)
+        val boostedSubRms = rms(lSub.copyOfRange(1024, frames))
+        assertTrue(lSub.all { it.isFinite() })
+        assertTrue("Expected Bass Enhancer to strongly boost 60 Hz RMS from $drySubRms, got $boostedSubRms", boostedSubRms > drySubRms * 2.2f)
+
+        // 4000 Hz high/vocal tone should remain transparent (not attenuated or distorted)
+        dsp.resetAllStates()
+        val dryHigh = generateSine(4000f, sr, frames, 0.25f)
+        val dryHighRms = rms(dryHigh)
+        val lHigh = dryHigh.copyOf()
+        val rHigh = dryHigh.copyOf()
+        dsp.processBlock(lHigh, rHigh, frames)
+        val outHighRms = rms(lHigh.copyOfRange(1024, frames))
+        assertEquals("Expected 4 kHz highs to remain clean near $dryHighRms", dryHighRms, outHighRms, 0.03f)
+    }
+
+    @Test
+    fun dspProcessor_stereoSeparationControlsLeftRightAndWidth() {
+        val sr = 48000
+        val frames = 1024
+        val dsp = RealTimeDspProcessor(sr)
+        dsp.updateFxSlots(emptyList())
+
+        // Case 1: L ONLY (rightMuted = true) -> Left audible, Right silent
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false),
+                stereoSeparation = StereoSeparationParams(leftMuted = false, rightMuted = true)
+            )
+        )
+        val lOnly = generateSine(440f, sr, frames, 0.5f)
+        val rOnly = lOnly.copyOf()
+        dsp.processBlock(lOnly, rOnly, frames)
+        assertTrue("Expected Left channel active when R muted", rms(lOnly) > 0.3f)
+        assertEquals(0f, rms(rOnly), 1e-6f)
+
+        // Case 2: Swap L <-> R with distinct frequencies/amplitudes
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false),
+                stereoSeparation = StereoSeparationParams(swapLeftRight = true)
+            )
+        )
+        val lSwap = generateSine(440f, sr, frames, 0.6f)
+        val rSwap = generateSine(880f, sr, frames, 0.1f)
+        dsp.processBlock(lSwap, rSwap, frames)
+        assertTrue("Expected swapped Right energy in Left", rms(lSwap) < 0.12f)
+        assertTrue("Expected swapped Left energy in Right", rms(rSwap) > 0.35f)
+
+        // Case 3: Mono sum (width = 0%) equalizes L & R channels
+        dsp.updateMasterMixer(
+            MasterMixerParameters(
+                compressor = MasterCompressorParams(enabled = false),
+                limiter = MasterLimiterParams(enabled = false),
+                stereoSeparation = StereoSeparationParams(stereoWidthPercent = 0f)
+            )
+        )
+        val lMono = generateSine(440f, sr, frames, 0.6f)
+        val rMono = FloatArray(frames)
+        dsp.processBlock(lMono, rMono, frames)
+        assertEquals(rms(lMono), rms(rMono), 1e-4f)
     }
 }

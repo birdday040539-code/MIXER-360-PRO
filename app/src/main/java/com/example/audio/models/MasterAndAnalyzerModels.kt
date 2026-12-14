@@ -19,6 +19,41 @@ data class MasterLimiterParams(
     val releaseMs: Float = 50f
 )
 
+enum class BassProfile(
+    val displayName: String,
+    val centerFreqHz: Float,
+    val subBoostDb: Float,
+    val harmonicDrivePercent: Float,
+    val punchPercent: Float,
+    val subMonoFocus: Boolean
+) {
+    DEEP_SUB("Deep Sub", 48f, 8.5f, 45f, 55f, true),
+    CLUB_PUNCH("Club Punch", 65f, 10.5f, 60f, 80f, true),
+    SPEAKER_BOOM("Car / Speaker", 82f, 9.5f, 78f, 65f, true),
+    BASSHEAD_MAX("Basshead Max", 55f, 14.0f, 88f, 90f, true)
+}
+
+@JsonClass(generateAdapter = true)
+data class BassEnhancerParams(
+    val enabled: Boolean = false,
+    val profileName: String = "Deep Sub",
+    val centerFreqHz: Float = 55f,
+    val subBoostDb: Float = 8.5f,
+    val harmonicDrivePercent: Float = 50f,
+    val punchPercent: Float = 60f,
+    val subMonoFocus: Boolean = true
+)
+
+@JsonClass(generateAdapter = true)
+data class StereoSeparationParams(
+    val leftGainDb: Float = 0f,
+    val rightGainDb: Float = 0f,
+    val leftMuted: Boolean = false,
+    val rightMuted: Boolean = false,
+    val swapLeftRight: Boolean = false,
+    val stereoWidthPercent: Float = 100f
+)
+
 @JsonClass(generateAdapter = true)
 data class MasterMixerParameters(
     val masterVolumeDb: Float = 0f,
@@ -27,7 +62,11 @@ data class MasterMixerParameters(
     val muted: Boolean = false,
     val masterBypass: Boolean = false,
     val compressor: MasterCompressorParams = MasterCompressorParams(),
-    val limiter: MasterLimiterParams = MasterLimiterParams()
+    val limiter: MasterLimiterParams = MasterLimiterParams(),
+    val bassEnhancer: BassEnhancerParams = BassEnhancerParams(),
+    val stereoSeparation: StereoSeparationParams = StereoSeparationParams(),
+    val virtualizerStrengthPercent: Float = 0f, // 0..100% 3D Surround Virtualizer
+    val loudnessBoostDb: Float = 0f // 0..12 dB Loudness / Volume Booster
 )
 
 @JsonClass(generateAdapter = true)

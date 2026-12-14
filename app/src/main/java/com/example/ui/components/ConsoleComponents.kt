@@ -82,11 +82,11 @@ fun StudioModuleCard(
     Surface(
         modifier = modifier,
         color = StudioRackSurface,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, StudioBorder),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, StudioBorderBright.copy(alpha = 0.65f)),
         tonalElevation = 2.dp
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -612,3 +612,230 @@ fun StudioLevelMeterBar(
         )
     }
 }
+
+/**
+ * Compact Behringer X32-style stereo LED bar meter for the console meter bridge.
+ */
+@Composable
+fun X32CompactMeterBridge(
+    leftDb: Float?,
+    rightDb: Float?,
+    clippedLeft: Boolean,
+    clippedRight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(StudioInsetWell)
+            .border(1.dp, StudioBorder, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        X32TinyMeterRow("L", leftDb, clippedLeft)
+        X32TinyMeterRow("R", rightDb, clippedRight)
+    }
+}
+
+@Composable
+private fun X32TinyMeterRow(
+    label: String,
+    levelDb: Float?,
+    clipped: Boolean
+) {
+    val segments = 10
+    val litCount = if (levelDb == null) 0 else (((levelDb + 54f) / 54f).coerceIn(0f, 1f) * segments).roundToInt()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (clipped) SignalCoral else TextMuted
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
+            for (i in 0 until segments) {
+                val frac = i.toFloat() / segments
+                val segColor = when {
+                    frac >= 0.8f -> SignalCoral
+                    frac >= 0.6f -> SignalAmber
+                    else -> SignalEmerald
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 5.dp, height = 5.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (i < litCount) segColor else segColor.copy(alpha = 0.14f))
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tactile backlit hardware button modeled after Behringer X32 SEL / MUTE / ON keys.
+ */
+@Composable
+fun X32BacklitButton(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    inactiveColor: Color = StudioChannelStrip
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(5.dp),
+        color = if (active) activeColor.copy(alpha = 0.24f) else inactiveColor,
+        border = BorderStroke(
+            width = if (active) 1.4.dp else 1.dp,
+            color = if (active) activeColor else StudioBorderBright.copy(alpha = 0.6f)
+        ),
+        modifier = modifier.height(32.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        ) {
+            Text(
+                text = label,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                color = if (active) activeColor else TextSecondary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Authentic Behringer X32-inspired vertical Channel Strip with backlit ON/MUTE key,
+ * motorized-style fader track, and color-coded LCD Scribble Strip.
+ */
+@Composable
+fun X32ChannelStrip(
+    channelCode: String,
+    title: String,
+    subtitle: String,
+    scribbleColor: Color,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    valueText: String,
+    isChannelActive: Boolean,
+    activeButtonLabel: String,
+    inactiveButtonLabel: String,
+    activeButtonColor: Color,
+    onToggleActive: () -> Unit,
+    onValueChange: (Float) -> Unit,
+    onSelectChannel: () -> Unit,
+    modifier: Modifier = Modifier,
+    faderHeight: Dp = 148.dp,
+    showDbReadout: Boolean = true,
+    invertToggleColor: Boolean = false,
+    testTagPrefix: String? = null
+) {
+    val toggleLit = if (invertToggleColor) !isChannelActive else isChannelActive
+    val toggleLabel = if (isChannelActive) activeButtonLabel else inactiveButtonLabel
+
+    Surface(
+        modifier = modifier.width(86.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = StudioChannelStrip,
+        border = BorderStroke(1.dp, StudioBorderBright.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Top Channel Header + SEL / EDIT badge
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(StudioInsetWell)
+                    .clickable(onClick = onSelectChannel)
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = channelCode,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = scribbleColor
+                )
+                Text(
+                    text = "SEL",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 8.sp,
+                    color = TextSecondary
+                )
+            }
+
+            // Backlit Hardware ON / MUTE Button
+            X32BacklitButton(
+                label = toggleLabel,
+                active = toggleLit,
+                activeColor = activeButtonColor,
+                onClick = onToggleActive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (testTagPrefix != null) it.testTag("${testTagPrefix}_toggle") else it }
+            )
+
+            // Recessed Fader Well
+            VerticalStudioFader(
+                label = subtitle,
+                value = value,
+                valueRange = valueRange,
+                defaultValue = defaultValue,
+                valueText = valueText,
+                onValueChange = onValueChange,
+                faderHeight = faderHeight,
+                accentColor = if (isChannelActive) scribbleColor else TextMuted,
+                enabled = true,
+                showValueText = showDbReadout,
+                testTag = testTagPrefix?.let { "${it}_fader" }
+            )
+
+            // X32 Color-Coded LCD Scribble Strip
+            Surface(
+                onClick = onSelectChannel,
+                shape = RoundedCornerShape(5.dp),
+                color = scribbleColor.copy(alpha = if (isChannelActive) 0.22f else 0.08f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isChannelActive) scribbleColor else StudioBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (testTagPrefix != null) it.testTag("${testTagPrefix}_scribble") else it }
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = title,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = if (isChannelActive) TextPrimary else TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

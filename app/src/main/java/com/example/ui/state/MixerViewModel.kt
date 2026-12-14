@@ -11,6 +11,8 @@ import com.example.audio.engine.GlobalAudioEffectController
 import com.example.audio.models.AnalyzerConfig
 import com.example.audio.models.AudioRouting
 import com.example.audio.models.AudioTrack
+import com.example.audio.models.BassEnhancerParams
+import com.example.audio.models.BassProfile
 import com.example.audio.models.ConsoleSnapshotPayload
 import com.example.audio.models.DspConfiguration
 import com.example.audio.models.EngineConnectionState
@@ -26,6 +28,7 @@ import com.example.audio.models.ParametricEqParameters
 import com.example.audio.models.PlayerSourceMode
 import com.example.audio.models.RepeatMode
 import com.example.audio.models.SignalGeneratorMode
+import com.example.audio.models.StereoSeparationParams
 import com.example.audio.models.UiSettings
 import com.example.data.local.MixerDatabase
 import com.example.data.local.PresetEntity
@@ -845,6 +848,54 @@ class MixerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateMasterLimiter(transform: (MasterLimiterParams) -> MasterLimiterParams) {
         updateMasterMixer { it.copy(limiter = transform(it.limiter)) }
+    }
+
+    fun updateBassEnhancer(transform: (BassEnhancerParams) -> BassEnhancerParams) {
+        updateMasterMixer { it.copy(bassEnhancer = transform(it.bassEnhancer)) }
+    }
+
+    fun applyBassProfile(profile: BassProfile) {
+        updateMasterMixer {
+            it.copy(
+                bassEnhancer = BassEnhancerParams(
+                    enabled = true,
+                    profileName = profile.displayName,
+                    centerFreqHz = profile.centerFreqHz,
+                    subBoostDb = profile.subBoostDb,
+                    harmonicDrivePercent = profile.harmonicDrivePercent,
+                    punchPercent = profile.punchPercent,
+                    subMonoFocus = profile.subMonoFocus
+                )
+            )
+        }
+        showMessage("Bass Engine: ${profile.displayName} active")
+    }
+
+    fun updateStereoSeparation(transform: (StereoSeparationParams) -> StereoSeparationParams) {
+        updateMasterMixer { it.copy(stereoSeparation = transform(it.stereoSeparation)) }
+    }
+
+    fun selectStereoChannelFocus(focus: String) {
+        when (focus) {
+            "LEFT" -> updateMasterMixer {
+                it.copy(
+                    balance = 0f,
+                    stereoSeparation = it.stereoSeparation.copy(leftMuted = false, rightMuted = true)
+                )
+            }
+            "RIGHT" -> updateMasterMixer {
+                it.copy(
+                    balance = 0f,
+                    stereoSeparation = it.stereoSeparation.copy(leftMuted = true, rightMuted = false)
+                )
+            }
+            else -> updateMasterMixer {
+                it.copy(
+                    balance = 0f,
+                    stereoSeparation = it.stereoSeparation.copy(leftMuted = false, rightMuted = false)
+                )
+            }
+        }
     }
 
     fun selectOutputBus(bus: OutputBus) {

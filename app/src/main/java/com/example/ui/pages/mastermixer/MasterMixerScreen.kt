@@ -27,10 +27,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.models.BassEnhancerParams
+import com.example.audio.models.BassProfile
 import com.example.audio.models.MasterCompressorParams
 import com.example.audio.models.MasterLimiterParams
 import com.example.audio.models.MasterMixerParameters
 import com.example.audio.models.OutputBus
+import com.example.audio.models.StereoSeparationParams
 import com.example.ui.components.ConsoleToggleChip
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.StudioLevelMeterBar
@@ -58,6 +61,10 @@ fun MasterMixerScreen(
     onUpdateMaster: ((MasterMixerParameters) -> MasterMixerParameters) -> Unit,
     onUpdateCompressor: ((MasterCompressorParams) -> MasterCompressorParams) -> Unit,
     onUpdateLimiter: ((MasterLimiterParams) -> MasterLimiterParams) -> Unit,
+    onUpdateBassEnhancer: ((BassEnhancerParams) -> BassEnhancerParams) -> Unit,
+    onApplyBassProfile: (BassProfile) -> Unit,
+    onUpdateStereoSeparation: ((StereoSeparationParams) -> StereoSeparationParams) -> Unit,
+    onSelectStereoFocus: (String) -> Unit,
     onSelectOutputBus: (OutputBus) -> Unit,
     onSelectOutputDevice: (Int?) -> Unit,
     onNavigate: (MixerPage) -> Unit,
@@ -191,8 +198,153 @@ fun MasterMixerScreen(
                                 ),
                                 modifier = Modifier.testTag("master_balance_slider")
                             )
+                            val sep = master.stereoSeparation
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ConsoleToggleChip(
+                                    label = "L ONLY",
+                                    checked = !sep.leftMuted && sep.rightMuted,
+                                    activeColor = SignalCyan,
+                                    testTag = "master_lr_left_only",
+                                    onClick = { onSelectStereoFocus("LEFT") }
+                                )
+                                ConsoleToggleChip(
+                                    label = "STEREO",
+                                    checked = !sep.leftMuted && !sep.rightMuted && kotlin.math.abs(master.balance) < 0.05f,
+                                    activeColor = SignalEmerald,
+                                    testTag = "master_lr_center",
+                                    onClick = { onSelectStereoFocus("CENTER") }
+                                )
+                                ConsoleToggleChip(
+                                    label = "R ONLY",
+                                    checked = sep.leftMuted && !sep.rightMuted,
+                                    activeColor = SignalViolet,
+                                    testTag = "master_lr_right_only",
+                                    onClick = { onSelectStereoFocus("RIGHT") }
+                                )
+                            }
                         }
                     }
+                }
+            }
+        }
+
+        // Stereo L/R Separation Matrix
+        item {
+            val sep = master.stereoSeparation
+            val sepBadge = when {
+                sep.leftMuted && sep.rightMuted -> "BOTH L+R MUTED"
+                sep.leftMuted -> "R ONLY (L MUTED)"
+                sep.rightMuted -> "L ONLY (R MUTED)"
+                sep.swapLeftRight -> "SWAP L↔R"
+                else -> "WIDTH ${sep.stereoWidthPercent.toInt()}%"
+            }
+            StudioModuleCard(
+                title = "STEREO L / R SEPARATION",
+                subtitle = "Independent Left/Right Mute, Trim, Swap & Mid/Side Width",
+                accentColor = if (sep.leftMuted || sep.rightMuted || sep.swapLeftRight) SignalAmber else SignalCyan,
+                headerAction = {
+                    LedStatusPill(
+                        label = sepBadge,
+                        ledColor = if (sep.leftMuted || sep.rightMuted) SignalCoral else SignalCyan,
+                        onClick = {
+                            onUpdateStereoSeparation { StereoSeparationParams() }
+                            onUpdateMaster { it.copy(balance = 0f) }
+                        },
+                        modifier = Modifier.testTag("master_sep_reset_pill")
+                    )
+                }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ConsoleToggleChip(
+                        label = if (sep.leftMuted) "MUTE L: ON" else "MUTE L",
+                        checked = sep.leftMuted,
+                        activeColor = SignalCoral,
+                        testTag = "master_sep_mute_l",
+                        onClick = { onUpdateStereoSeparation { it.copy(leftMuted = !it.leftMuted) } }
+                    )
+                    ConsoleToggleChip(
+                        label = if (sep.rightMuted) "MUTE R: ON" else "MUTE R",
+                        checked = sep.rightMuted,
+                        activeColor = SignalCoral,
+                        testTag = "master_sep_mute_r",
+                        onClick = { onUpdateStereoSeparation { it.copy(rightMuted = !it.rightMuted) } }
+                    )
+                    ConsoleToggleChip(
+                        label = if (sep.swapLeftRight) "SWAP L↔R: ON" else "SWAP L↔R",
+                        checked = sep.swapLeftRight,
+                        activeColor = SignalAmber,
+                        testTag = "master_sep_swap_lr",
+                        onClick = { onUpdateStereoSeparation { it.copy(swapLeftRight = !it.swapLeftRight) } }
+                    )
+                    ConsoleToggleChip(
+                        label = if (sep.stereoWidthPercent < 5f) "MONO (0%)" else "WIDE 150%",
+                        checked = sep.stereoWidthPercent < 5f || sep.stereoWidthPercent >= 145f,
+                        activeColor = SignalViolet,
+                        testTag = "master_sep_width_preset",
+                        onClick = {
+                            onUpdateStereoSeparation {
+                                val nextW = when {
+                                    it.stereoWidthPercent < 120f -> 150f
+                                    it.stereoWidthPercent >= 145f -> 0f
+                                    else -> 100f
+                                }
+                                it.copy(stereoWidthPercent = nextW)
+                            }
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    StudioRotaryKnob(
+                        label = "LEFT L",
+                        value = sep.leftGainDb,
+                        valueRange = -24f..6f,
+                        defaultValue = 0f,
+                        valueFormatter = { if (sep.leftMuted) "MUTE" else String.format(java.util.Locale.US, "%+.1f dB", it) },
+                        onValueChange = { g -> onUpdateStereoSeparation { it.copy(leftGainDb = g, leftMuted = false) } },
+                        accentColor = SignalCyan,
+                        enabled = !sep.leftMuted,
+                        testTag = "master_sep_left_trim"
+                    )
+                    StudioRotaryKnob(
+                        label = "WIDTH",
+                        value = sep.stereoWidthPercent,
+                        valueRange = 0f..200f,
+                        defaultValue = 100f,
+                        valueFormatter = {
+                            when {
+                                it < 5f -> "MONO"
+                                else -> "${it.toInt()}%"
+                            }
+                        },
+                        onValueChange = { w -> onUpdateStereoSeparation { it.copy(stereoWidthPercent = w) } },
+                        accentColor = SignalViolet,
+                        testTag = "master_sep_width_knob"
+                    )
+                    StudioRotaryKnob(
+                        label = "RIGHT R",
+                        value = sep.rightGainDb,
+                        valueRange = -24f..6f,
+                        defaultValue = 0f,
+                        valueFormatter = { if (sep.rightMuted) "MUTE" else String.format(java.util.Locale.US, "%+.1f dB", it) },
+                        onValueChange = { g -> onUpdateStereoSeparation { it.copy(rightGainDb = g, rightMuted = false) } },
+                        accentColor = SignalEmerald,
+                        enabled = !sep.rightMuted,
+                        testTag = "master_sep_right_trim"
+                    )
                 }
             }
         }
@@ -230,6 +382,106 @@ fun MasterMixerScreen(
                             color = if (uiState.graphicEq.bypassed) SignalAmber else SignalEmerald
                         )
                     }
+                }
+            }
+        }
+
+        // Sub-Bass & Punch Engine
+        item {
+            val bass = master.bassEnhancer
+            StudioModuleCard(
+                title = "SUB-BASS & PUNCH ENGINE",
+                subtitle = "Sub Filter + Harmonic Saturation + Transient Punch (${bass.profileName})",
+                accentColor = if (bass.enabled) SignalCoral else TextMuted,
+                headerAction = {
+                    LedStatusPill(
+                        label = if (bass.enabled) "ON" else "BYPASS",
+                        ledColor = if (bass.enabled) SignalCoral else SignalAmber,
+                        onClick = { onUpdateBassEnhancer { it.copy(enabled = !it.enabled) } },
+                        modifier = Modifier.testTag("master_bass_toggle")
+                    )
+                }
+            ) {
+                Text("BASS PROFILES", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BassProfile.entries.forEach { profile ->
+                        ConsoleToggleChip(
+                            label = profile.displayName,
+                            checked = bass.enabled && bass.profileName == profile.displayName,
+                            activeColor = SignalCoral,
+                            testTag = "master_bass_profile_${profile.name}",
+                            onClick = { onApplyBassProfile(profile) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    StudioRotaryKnob(
+                        label = "SUB FREQ",
+                        value = bass.centerFreqHz,
+                        valueRange = 35f..110f,
+                        defaultValue = 55f,
+                        valueFormatter = { "${it.toInt()} Hz" },
+                        onValueChange = { f -> onUpdateBassEnhancer { it.copy(enabled = true, centerFreqHz = f, profileName = "Custom") } },
+                        accentColor = SignalCoral,
+                        enabled = bass.enabled,
+                        testTag = "master_bass_freq_knob"
+                    )
+                    StudioRotaryKnob(
+                        label = "SUB BOOST",
+                        value = bass.subBoostDb,
+                        valueRange = 0f..15f,
+                        defaultValue = 8.5f,
+                        valueFormatter = { String.format(java.util.Locale.US, "+%.1f dB", it) },
+                        onValueChange = { db -> onUpdateBassEnhancer { it.copy(enabled = true, subBoostDb = db, profileName = "Custom") } },
+                        accentColor = SignalCoral,
+                        enabled = bass.enabled,
+                        testTag = "master_bass_boost_knob"
+                    )
+                    StudioRotaryKnob(
+                        label = "HARMONICS",
+                        value = bass.harmonicDrivePercent,
+                        valueRange = 0f..100f,
+                        defaultValue = 50f,
+                        valueFormatter = { "${it.toInt()}%" },
+                        onValueChange = { h -> onUpdateBassEnhancer { it.copy(enabled = true, harmonicDrivePercent = h, profileName = "Custom") } },
+                        accentColor = SignalAmber,
+                        enabled = bass.enabled,
+                        testTag = "master_bass_harmonics_knob"
+                    )
+                    StudioRotaryKnob(
+                        label = "PUNCH",
+                        value = bass.punchPercent,
+                        valueRange = 0f..100f,
+                        defaultValue = 60f,
+                        valueFormatter = { "${it.toInt()}%" },
+                        onValueChange = { p -> onUpdateBassEnhancer { it.copy(enabled = true, punchPercent = p, profileName = "Custom") } },
+                        accentColor = SignalEmerald,
+                        enabled = bass.enabled,
+                        testTag = "master_bass_punch_knob"
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ConsoleToggleChip(
+                        label = if (bass.subMonoFocus) "SUB-MONO LOCK: ON" else "SUB-MONO LOCK: OFF",
+                        checked = bass.subMonoFocus,
+                        activeColor = SignalCyan,
+                        testTag = "master_bass_mono_focus",
+                        onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = !it.subMonoFocus) } }
+                    )
                 }
             }
         }

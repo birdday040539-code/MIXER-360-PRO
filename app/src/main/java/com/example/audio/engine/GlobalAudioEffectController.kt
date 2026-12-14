@@ -5,6 +5,7 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.os.Build
 import androidx.annotation.RequiresApi
+import com.example.audio.models.BassEnhancerParams
 import com.example.audio.models.DspConfiguration
 import com.example.audio.models.FxSlotParameters
 import com.example.audio.models.FxType
@@ -14,6 +15,11 @@ import com.example.audio.models.ParametricEqParameters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 enum class GlobalEqState(val label: String) {
@@ -108,7 +114,8 @@ private class EqualizerEffectAdapter(
             val eqDb = if (master.masterBypass) 0f else {
                 val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(freqHz, peq)
                 val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(freqHz, geq.bandGainsDb)
-                peqDb + geqDb
+                val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(freqHz, master.bassEnhancer) else 0f
+                peqDb + geqDb + bassDb
             }
             val totalMb = (eqDb * 100f).roundToInt().coerceIn(minMb, maxMb)
             eq.setBandLevel(bandIdx, totalMb.toShort())
@@ -153,6 +160,7 @@ private class AndroidSessionEqualizerHandle : SessionEqualizerHandle {
 @RequiresApi(Build.VERSION_CODES.P)
 private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
     private val isoFreqs = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
+    private val bassPostFreqs = floatArrayOf(32f, 48f, 64f, 85f, 110f, 150f)
     private val dp: DynamicsProcessing
 
     init {
@@ -163,8 +171,8 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
             isoFreqs.size,
             true,
             3,
-            false,
-            0,
+            true,
+            bassPostFreqs.size,
             true
         )
             .setPreferredFrameDuration(10f)
@@ -173,6 +181,10 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
         // Configure 31-band Pre-EQ center cutoffs
         for (i in isoFreqs.indices) {
             cfg.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, isoFreqs[i], 0f))
+        }
+        // Configure 6-band Post-EQ dedicated to Sub-Bass & Harmonic Punch
+        for (i in bassPostFreqs.indices) {
+            cfg.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, bassPostFreqs[i], 0f))
         }
         // Configure 3-band MBC (Low / Mid / High)
         cfg.setMbcBandAllChannelsTo(
@@ -190,7 +202,7 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
         dp = DynamicsProcessing(0, 0, cfg)
     }
 
-    override val backendLabel: String = "31-Band EQ + Comp + Limiter + Gain"
+    override val backendLabel: String = "31-Band EQ + Bass Engine + Comp + Limiter"
     override val bandCount: Int = isoFreqs.size
 
     override fun hasControl(): Boolean = runCatching { dp.hasControl() }.getOrDefault(false)
@@ -204,14 +216,36 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
         master: MasterMixerParameters,
         dspConfig: DspConfiguration
     ) {
-        // 1. Input Gain + Master Fader + Dim + Mute
-        val inputGainDb = when {
-            master.muted -> -80f
-            master.masterBypass -> 0f
-            else -> (dspConfig.inputGainDb + master.masterVolumeDb + if (master.dimEnabled) -20f else 0f)
-                .coerceIn(-60f, 18f)
+        // 1. Per-Channel Input Gain + Master Fader + Dim + Mute + L/R Balance & Separation
+        val sep = master.stereoSeparation
+        val baseInputGainDb = if (master.masterBypass) {
+            0f
+        } else {
+            dspConfig.inputGainDb + master.masterVolumeDb + if (master.dimEnabled) -20f else 0f
         }
-        dp.setInputGainAllChannelsTo(inputGainDb)
+        val bal = master.balance.coerceIn(-1f, 1f)
+        val panL = if (bal > 0f) (1f - bal) else 1f
+        val panR = if (bal < 0f) (1f + bal) else 1f
+        val panLDb = if (panL <= 0.0001f) -80f else (20.0 * log10(panL.toDouble())).toFloat()
+        val panRDb = if (panR <= 0.0001f) -80f else (20.0 * log10(panR.toDouble())).toFloat()
+
+        val leftGainDb = when {
+            master.muted || sep.leftMuted -> -80f
+            master.masterBypass -> 0f
+            else -> (baseInputGainDb + panLDb + sep.leftGainDb.coerceIn(-24f, 6f)).coerceIn(-80f, 18f)
+        }
+        val rightGainDb = when {
+            master.muted || sep.rightMuted -> -80f
+            master.masterBypass -> 0f
+            else -> (baseInputGainDb + panRDb + sep.rightGainDb.coerceIn(-24f, 6f)).coerceIn(-80f, 18f)
+        }
+        val chCount = runCatching { dp.channelCount }.getOrDefault(2)
+        if (chCount >= 2) {
+            dp.setInputGainbyChannel(0, leftGainDb)
+            dp.setInputGainbyChannel(1, rightGainDb)
+        } else {
+            dp.setInputGainAllChannelsTo(max(leftGainDb, rightGainDb))
+        }
 
         // 2. 31-Band Pre-EQ (combines 4-Band PEQ + HPF/LPF + 31-Band GEQ)
         for (i in isoFreqs.indices) {
@@ -224,11 +258,13 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
             dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqHz, totalDb))
         }
 
-        // 3. 3-Band Multi-Band Compressor (combines FX Multiband / FX Comp + Master Bus Comp)
+        // 3. 3-Band Multi-Band Compressor (combines FX Multiband / FX Comp + Master Bus Comp + Bass Punch)
         val mbSlot = fxSlots.firstOrNull { it.enabled && it.fxType == FxType.MULTIBAND_DYNAMICS }
         val fxCompSlot = fxSlots.firstOrNull { it.enabled && it.fxType == FxType.COMPRESSOR }
         val masterComp = master.compressor
-        val mbcActive = !master.masterBypass && (masterComp.enabled || mbSlot != null || fxCompSlot != null)
+        val bass = master.bassEnhancer
+        val bassActive = !master.masterBypass && bass.enabled
+        val mbcActive = !master.masterBypass && (masterComp.enabled || mbSlot != null || fxCompSlot != null || bassActive)
 
         val mbParams = mbSlot?.currentParams().orEmpty()
         val fxCompParams = fxCompSlot?.currentParams().orEmpty()
@@ -244,12 +280,14 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
         val lowThresh = if (mbSlot != null) (mbParams["lowCompDb"] ?: baseThresh) else baseThresh
         val midThresh = if (mbSlot != null) (mbParams["midCompDb"] ?: baseThresh) else baseThresh
         val highThresh = if (mbSlot != null) (mbParams["highCompDb"] ?: baseThresh) else baseThresh
+        val bassLowPostGain = if (bassActive) (bass.punchPercent / 100f) * 3.5f else 0f
+        val bassLowRatio = if (bassActive) (baseRatio + (bass.punchPercent / 100f) * 2.0f).coerceIn(1f, 20f) else baseRatio.coerceIn(1f, 20f)
 
         dp.setMbcBandAllChannelsTo(
             0,
             DynamicsProcessing.MbcBand(
                 mbcActive, lowX, baseAttack.coerceIn(1f, 200f), baseRelease.coerceIn(10f, 1000f),
-                baseRatio.coerceIn(1f, 20f), lowThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
+                bassLowRatio, lowThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, (baseMakeup + bassLowPostGain).coerceIn(-12f, 12f)
             )
         )
         dp.setMbcBandAllChannelsTo(
@@ -263,13 +301,20 @@ private class AndroidSessionDynamicsHandle : SessionAudioEffectHandle {
             2,
             DynamicsProcessing.MbcBand(
                 mbcActive, 20000f, baseAttack.coerceIn(1f, 200f), baseRelease.coerceIn(10f, 1000f),
-                baseRatio.coerceIn(1f, 20f), highThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
+                baseRatio.coerceIn(1f, 200f).coerceAtMost(20f), highThresh.coerceIn(-60f, 0f), 3f, -80f, 1f, 0f, baseMakeup
             )
         )
 
-        // 4. Master Brickwall Limiter
+        // 4. 6-Band Sub-Bass & Harmonic Punch Post-EQ
+        for (i in bassPostFreqs.indices) {
+            val f = bassPostFreqs[i]
+            val gainDb = if (bassActive) computeBassCurveDb(f, bass).coerceIn(0f, 16f) else 0f
+            dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, f, gainDb))
+        }
+
+        // 5. Master Brickwall Limiter
         val lim = master.limiter
-        val limEnabled = !master.masterBypass && lim.enabled
+        val limEnabled = !master.masterBypass && (lim.enabled || bassActive)
         dp.setLimiterAllChannelsTo(
             DynamicsProcessing.Limiter(
                 true,
@@ -540,4 +585,17 @@ private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
         }
     }
     return 0f
+}
+
+private fun computeBassCurveDb(freqHz: Float, bass: BassEnhancerParams): Float {
+    if (!bass.enabled || freqHz > 260f) return 0f
+    val center = bass.centerFreqHz.coerceIn(35f, 110f)
+    val octDist = ln((freqHz.coerceAtLeast(20f) / center).toDouble()) / ln(2.0)
+    val bell = exp(-0.5 * (octDist / 0.85) * (octDist / 0.85)).toFloat()
+    val subPart = (bass.subBoostDb.coerceIn(0f, 15f) + (bass.punchPercent / 100f) * 2.5f) * bell
+    val harmonicFreq = center * 1.9f
+    val harmOctDist = ln((freqHz.coerceAtLeast(20f) / harmonicFreq).toDouble()) / ln(2.0)
+    val harmBell = exp(-0.5 * (harmOctDist / 0.70) * (harmOctDist / 0.70)).toFloat()
+    val harmPart = (bass.harmonicDrivePercent / 100f) * 4.5f * harmBell
+    return (subPart + harmPart).coerceIn(0f, 16f)
 }

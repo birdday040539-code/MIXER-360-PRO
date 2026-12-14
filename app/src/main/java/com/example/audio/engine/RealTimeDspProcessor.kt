@@ -1,5 +1,6 @@
 package com.example.audio.engine
 
+import com.example.audio.models.BassEnhancerParams
 import com.example.audio.models.DspConfiguration
 import com.example.audio.models.FxRoutingMode
 import com.example.audio.models.FxSlotParameters
@@ -69,7 +70,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         }
 
         fun setLpf(freqHz: Float, sr: Int) {
-            val f0 = freqHz.toDouble().coerceIn(200.0, sr * 0.45)
+            val f0 = freqHz.toDouble().coerceIn(40.0, sr * 0.45)
             val w0 = 2.0 * PI * f0 / sr
             val cosW0 = cos(w0)
             val alpha = sin(w0) / sqrt(2.0)
@@ -172,6 +173,15 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
     private val subOutLpf = StereoBiquad()
     private var subOutLastSr = -1
 
+    private val bassRumbleHpf = StereoBiquad()
+    private val bassBoostBiquad = StereoBiquad()
+    private val bassIsolatorLpf = StereoBiquad()
+    private var bassLastCenterHz = -1f
+    private var bassLastBoostDb = -1f
+    private var bassLastSr = -1
+    private var bassFastEnv = 0f
+    private var bassSlowEnv = 0f
+
     private val fxRuntimes = Array(8) { FxSlotRuntime() }
 
     private var masterCompEnv = 1f
@@ -221,6 +231,14 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
         geqBands.forEach { it.resetState() }
         subOutLpf.resetState()
         subOutLastSr = -1
+        bassRumbleHpf.resetState()
+        bassBoostBiquad.resetState()
+        bassIsolatorLpf.resetState()
+        bassLastCenterHz = -1f
+        bassLastBoostDb = -1f
+        bassLastSr = -1
+        bassFastEnv = 0f
+        bassSlowEnv = 0f
         fxRuntimes.forEach { it.reset() }
         masterCompEnv = 1f
         masterLimGain = 1f
@@ -333,6 +351,11 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 }
             }
 
+            // Stage 8.5: Sub-Bass & Punch Engine (before Master Comp / Limiter for safe headroom)
+            if (master.bassEnhancer.enabled) {
+                applyBassEnhancer(master.bassEnhancer, left, right, frames, sr)
+            }
+
             // Stage 9: Master Bus Compressor & Brickwall Limiter
             if (master.compressor.enabled) {
                 applyMasterCompressor(master.compressor, left, right, frames, sr)
@@ -354,8 +377,11 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
             }
         }
 
-        // Stage 8: Main Mixer (Volume, Dim, Mute, Balance)
-        if (master.muted) {
+        // Stage 8: Main Mixer (Volume, Dim, Mute, Balance, L/R Separation & Stereo Width)
+        val sep = master.stereoSeparation
+        val leftMuted = master.muted || sep.leftMuted
+        val rightMuted = master.muted || sep.rightMuted
+        if (leftMuted && rightMuted) {
             left.fill(0f, 0, frames)
             right.fill(0f, 0, frames)
         } else {
@@ -364,12 +390,33 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
             val bal = master.balance.coerceIn(-1f, 1f)
             val panL = if (bal > 0f) (1f - bal) else 1f
             val panR = if (bal < 0f) (1f + bal) else 1f
-            val gainL = masterGain * panL
-            val gainR = masterGain * panR
+            val trimL = dbToLinear(sep.leftGainDb.coerceIn(-24f, 6f))
+            val trimR = dbToLinear(sep.rightGainDb.coerceIn(-24f, 6f))
+            val gainL = if (leftMuted) 0f else masterGain * panL * trimL
+            val gainR = if (rightMuted) 0f else masterGain * panR * trimR
+            val widthScale = (sep.stereoWidthPercent / 100f).coerceIn(0f, 2.0f)
+            val applyWidth = !master.masterBypass && abs(widthScale - 1f) > 0.01f
+            val swapLr = !master.masterBypass && sep.swapLeftRight
+            val loudnessGain = dbToLinear(master.loudnessBoostDb.coerceIn(0f, 12f))
+            val virtFactor = (master.virtualizerStrengthPercent / 100f).coerceIn(0f, 1f) * 0.35f
 
             for (i in 0 until frames) {
-                left[i] = (left[i] * gainL).coerceIn(-1f, 1f)
-                right[i] = (right[i] * gainR).coerceIn(-1f, 1f)
+                var l = if (swapLr) right[i] else left[i]
+                var r = if (swapLr) left[i] else right[i]
+                if (applyWidth) {
+                    val mid = 0.5f * (l + r)
+                    val side = 0.5f * (l - r) * widthScale
+                    l = mid + side
+                    r = mid - side
+                }
+                if (virtFactor > 0.01f && !master.masterBypass) {
+                    val surroundL = l - r * virtFactor
+                    val surroundR = r - l * virtFactor
+                    l = surroundL
+                    r = surroundR
+                }
+                left[i] = (l * gainL * loudnessGain).coerceIn(-1f, 1f)
+                right[i] = (r * gainR * loudnessGain).coerceIn(-1f, 1f)
             }
 
             if (outputBus == OutputBus.SUB_OUT) {
@@ -609,6 +656,99 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                     right[i] = (dryR * dry + sumR * effectiveWet).coerceIn(-ceiling, ceiling)
                 }
             }
+        }
+    }
+
+    private fun applyBassEnhancer(
+        bass: BassEnhancerParams,
+        left: FloatArray,
+        right: FloatArray,
+        frames: Int,
+        sr: Int
+    ) {
+        val centerHz = bass.centerFreqHz.coerceIn(35f, 110f)
+        val boostDb = bass.subBoostDb.coerceIn(0f, 15f)
+        if (bassLastSr != sr || abs(bassLastCenterHz - centerHz) > 0.25f || abs(bassLastBoostDb - boostDb) > 0.05f) {
+            if (bassLastSr != sr) {
+                bassRumbleHpf.setHpf(26f, sr)
+            }
+            if (boostDb > 0.05f) {
+                bassBoostBiquad.setPeaking(centerHz, boostDb, 0.85f, sr)
+            } else {
+                bassBoostBiquad.setPassthrough()
+            }
+            bassIsolatorLpf.setLpf((centerHz * 2.1f).coerceIn(85f, 220f), sr)
+            bassLastCenterHz = centerHz
+            bassLastBoostDb = boostDb
+            bassLastSr = sr
+        }
+
+        val harmonicAmt = (bass.harmonicDrivePercent / 100f).coerceIn(0f, 1f)
+        val punchAmt = (bass.punchPercent / 100f).coerceIn(0f, 1f)
+        val drive = 1f + harmonicAmt * 4.2f
+        val monoFocus = bass.subMonoFocus
+
+        val fastAtk = exp(-1.0 / (0.002 * sr)).toFloat()
+        val fastRel = exp(-1.0 / (0.045 * sr)).toFloat()
+        val slowAtk = exp(-1.0 / (0.035 * sr)).toFloat()
+        val slowRel = exp(-1.0 / (0.220 * sr)).toFloat()
+
+        for (i in 0 until frames) {
+            var l = bassRumbleHpf.processSampleL(left[i])
+            var r = bassRumbleHpf.processSampleR(right[i])
+
+            if (boostDb > 0.05f) {
+                l = bassBoostBiquad.processSampleL(l)
+                r = bassBoostBiquad.processSampleR(r)
+            }
+
+            // Isolate sub-bass band for transient punch, sub-mono focus, and harmonic warmth
+            val lowL = bassIsolatorLpf.processSampleL(l)
+            val lowR = bassIsolatorLpf.processSampleR(r)
+            val highMidL = l - lowL
+            val highMidR = r - lowR
+
+            val lowLevel = max(abs(lowL), abs(lowR))
+            bassFastEnv = if (lowLevel > bassFastEnv) {
+                bassFastEnv * fastAtk + lowLevel * (1f - fastAtk)
+            } else {
+                bassFastEnv * fastRel + lowLevel * (1f - fastRel)
+            }
+            bassSlowEnv = if (lowLevel > bassSlowEnv) {
+                bassSlowEnv * slowAtk + lowLevel * (1f - slowAtk)
+            } else {
+                bassSlowEnv * slowRel + lowLevel * (1f - slowRel)
+            }
+
+            val transientDelta = (bassFastEnv - bassSlowEnv).coerceAtLeast(0f)
+            val punchScale = 1f + (transientDelta * 2.4f).coerceIn(0f, 1.35f) * punchAmt
+
+            val focusedLowL: Float
+            val focusedLowR: Float
+            if (monoFocus) {
+                val mid = 0.5f * (lowL + lowR)
+                val side = 0.5f * (lowL - lowR) * 0.15f
+                focusedLowL = (mid + side) * punchScale
+                focusedLowR = (mid - side) * punchScale
+            } else {
+                focusedLowL = lowL * punchScale
+                focusedLowR = lowR * punchScale
+            }
+
+            var outL = highMidL + focusedLowL
+            var outR = highMidR + focusedLowR
+
+            if (harmonicAmt > 0.01f) {
+                val shapedL = tanh((focusedLowL * drive) + 0.12f * drive * focusedLowL * focusedLowL)
+                val shapedR = tanh((focusedLowR * drive) + 0.12f * drive * focusedLowR * focusedLowR)
+                val harmL = (shapedL - focusedLowL * 0.85f) * harmonicAmt * 0.50f
+                val harmR = (shapedR - focusedLowR * 0.85f) * harmonicAmt * 0.50f
+                outL += harmL
+                outR += harmR
+            }
+
+            left[i] = outL.coerceIn(-2.5f, 2.5f)
+            right[i] = outR.coerceIn(-2.5f, 2.5f)
         }
     }
 

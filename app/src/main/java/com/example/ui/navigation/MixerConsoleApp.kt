@@ -52,15 +52,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.models.EngineConnectionState
+import com.example.audio.models.EqBandId
 import com.example.ui.components.LedStatusPill
 import com.example.ui.components.MiniMusicPlayer
+import com.example.ui.components.X32CompactMeterBridge
 import com.example.ui.pages.analyzer.AnalyzerScreen
+import com.example.ui.pages.audioeffects.AudioEffectsScreen
 import com.example.ui.pages.dashboard.DashboardScreen
 import com.example.ui.pages.fxeditor.FxEditorScreen
 import com.example.ui.pages.fxrack.FxRackScreen
 import com.example.ui.pages.graphiceq.GraphicEqScreen
 import com.example.ui.pages.mastermixer.MasterMixerScreen
-import com.example.ui.pages.musicplayer.MusicPlayerScreen
 import com.example.ui.pages.parametriceq.ParametricEqScreen
 import com.example.ui.pages.presetsettings.PresetSettingsScreen
 import com.example.ui.state.MixerUiState
@@ -112,7 +114,7 @@ fun MixerConsoleApp(
 
     val activeBottomGroup = when (uiState.currentPage) {
         MixerPage.DASHBOARD -> BottomNavGroup.HOME
-        MixerPage.MUSIC_PLAYER -> BottomNavGroup.PLAYER
+        MixerPage.AUDIO_EFFECTS -> BottomNavGroup.EFFECTS
         MixerPage.PARAMETRIC_EQ, MixerPage.GRAPHIC_EQ -> BottomNavGroup.EQ
         MixerPage.FX_RACK, MixerPage.FX_EDITOR -> BottomNavGroup.FX
         MixerPage.ANALYZER, MixerPage.MASTER_MIXER, MixerPage.PRESETS_SETTINGS -> BottomNavGroup.CONSOLE
@@ -197,7 +199,7 @@ fun MixerConsoleApp(
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onPrevious = viewModel::skipPrevious,
                             onNext = viewModel::skipNext,
-                            onExpandPlayer = { viewModel.navigateTo(MixerPage.MUSIC_PLAYER) },
+                            onExpandPlayer = { viewModel.navigateTo(MixerPage.AUDIO_EFFECTS) },
                             modifier = Modifier.navigationBarsPadding()
                         )
                     }
@@ -235,7 +237,7 @@ fun MixerConsoleApp(
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onPrevious = viewModel::skipPrevious,
                             onNext = viewModel::skipNext,
-                            onExpandPlayer = { viewModel.navigateTo(MixerPage.MUSIC_PLAYER) }
+                            onExpandPlayer = { viewModel.navigateTo(MixerPage.AUDIO_EFFECTS) }
                         )
                         NavigationBar(
                             containerColor = StudioRackSurface,
@@ -322,46 +324,63 @@ private fun StudioConsoleTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = "MIXER 360 PRO",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        color = StudioInsetWell,
+                        color = SignalAmber.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, StudioBorder)
+                        border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.65f))
                     ) {
                         Text(
-                            text = "BUILD 001",
+                            text = "X32 CONSOLE",
                             fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
-                            color = SignalCyan,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = SignalAmber,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            maxLines = 1
                         )
                     }
                 }
-                LedStatusPill(
-                    label = when (conn) {
-                        EngineConnectionState.CONNECTED -> "DSP LIVE"
-                        EngineConnectionState.ERROR -> "ENGINE ERROR"
-                        else -> "NOT CONNECTED"
-                    },
-                    ledColor = when (conn) {
-                        EngineConnectionState.CONNECTED -> SignalEmerald
-                        EngineConnectionState.ERROR -> SignalCoral
-                        else -> SignalAmber
-                    },
-                    onClick = onProbeEngine
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    X32CompactMeterBridge(
+                        leftDb = uiState.analyzerSnapshot.peakLeftDb,
+                        rightDb = uiState.analyzerSnapshot.peakRightDb,
+                        clippedLeft = uiState.analyzerSnapshot.clippedLeft,
+                        clippedRight = uiState.analyzerSnapshot.clippedRight
+                    )
+                    LedStatusPill(
+                        label = when (conn) {
+                            EngineConnectionState.CONNECTED -> "DSP LIVE"
+                            EngineConnectionState.ERROR -> "ERROR"
+                            else -> "STANDBY"
+                        },
+                        ledColor = when (conn) {
+                            EngineConnectionState.CONNECTED -> SignalEmerald
+                            EngineConnectionState.ERROR -> SignalCoral
+                            else -> SignalAmber
+                        },
+                        onClick = onProbeEngine
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
 
-            // 9-Page Studio Module Switcher Strip with automatic active-tab scrolling
+            // 9-Page X32 Backlit Bank Switcher Strip with automatic active-tab scrolling
             val stripState = rememberLazyListState()
             LaunchedEffect(uiState.currentPage) {
                 stripState.animateScrollToItem(uiState.currentPage.ordinal)
@@ -375,9 +394,12 @@ private fun StudioConsoleTopBar(
                     val selected = page == uiState.currentPage
                     Surface(
                         onClick = { onSelectPage(page) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) SignalCyan.copy(alpha = 0.16f) else StudioChannelStrip,
-                        border = BorderStroke(1.dp, if (selected) SignalCyan else StudioBorder),
+                        shape = RoundedCornerShape(5.dp),
+                        color = if (selected) SignalAmber.copy(alpha = 0.18f) else StudioChannelStrip,
+                        border = BorderStroke(
+                            width = if (selected) 1.3.dp else 1.dp,
+                            color = if (selected) SignalAmber else StudioBorder
+                        ),
                         modifier = Modifier.testTag("top_strip_${page.routeId}")
                     ) {
                         Row(
@@ -387,8 +409,9 @@ private fun StudioConsoleTopBar(
                             Text(
                                 text = "0${page.pageNumber}",
                                 fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = if (selected) SignalCyan else TextMuted
+                                color = if (selected) SignalAmber else TextMuted
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
@@ -396,7 +419,7 @@ private fun StudioConsoleTopBar(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp,
-                                color = if (selected) SignalCyan else TextPrimary
+                                color = if (selected) TextPrimary else TextSecondary
                             )
                         }
                     }
@@ -420,29 +443,30 @@ private fun MixerPageContent(
                 onProbeEngine = viewModel::toggleEngineConnection,
                 onSelectSignalGenerator = viewModel::setSignalGeneratorMode,
                 onToggleGlobalEq = viewModel::toggleGlobalAudioEffect,
+                onInputGainChange = { g -> viewModel.updateDspConfiguration { it.copy(inputGainDb = g) } },
+                onPeqLowGainChange = { g -> viewModel.updateParametricBand(EqBandId.LOW, gainDb = g) },
+                onTogglePeqBypass = viewModel::toggleParametricEqBypass,
+                onFx1SendChange = { s -> viewModel.updateFxSlotLevels(0, sendLevelDb = s) },
+                onToggleFx1Enabled = { viewModel.toggleFxSlotEnabled(0) },
+                onMasterCompThreshChange = { t -> viewModel.updateMasterCompressor { it.copy(thresholdDb = t) } },
+                onToggleMasterComp = { viewModel.updateMasterCompressor { it.copy(enabled = !it.enabled) } },
                 onMasterVolumeChange = { vol -> viewModel.updateMasterMixer { it.copy(masterVolumeDb = vol) } },
                 onToggleMasterMute = { viewModel.updateMasterMixer { it.copy(muted = !it.muted) } },
+                onUpdateBassEnhancer = viewModel::updateBassEnhancer,
+                onApplyBassProfile = viewModel::applyBassProfile,
+                onSelectStereoFocus = viewModel::selectStereoChannelFocus,
                 onTogglePlayPause = viewModel::togglePlayPause
             )
-            MixerPage.MUSIC_PLAYER -> MusicPlayerScreen(
+            MixerPage.AUDIO_EFFECTS -> AudioEffectsScreen(
                 uiState = uiState,
-                onSourceModeChange = viewModel::setPlayerSourceMode,
-                onAddLocalAudioUris = viewModel::addLocalAudioUris,
-                onPlayTrackFromLibrary = viewModel::playTrackFromLibrary,
-                onAddToQueue = viewModel::addTrackToQueue,
-                onPlayQueueIndex = viewModel::playQueueIndex,
-                onRemoveFromQueue = viewModel::removeTrackFromQueue,
-                onClearQueue = viewModel::clearQueue,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onPrevious = viewModel::skipPrevious,
-                onNext = viewModel::skipNext,
-                onSeekTo = viewModel::seekTo,
-                onCycleRepeat = viewModel::cycleRepeatMode,
-                onToggleShuffle = viewModel::toggleShuffle,
-                onYoutubeInputChange = viewModel::updateYoutubeInput,
-                onLoadYoutubeVideo = viewModel::loadYoutubeVideo,
-                onSelectOutputDevice = viewModel::selectOutputDevice,
-                onRefreshDevices = viewModel::refreshOutputDevices
+                onUpdateBassEnhancer = viewModel::updateBassEnhancer,
+                onApplyBassProfile = viewModel::applyBassProfile,
+                onUpdateStereoSeparation = viewModel::updateStereoSeparation,
+                onUpdateCompressor = viewModel::updateMasterCompressor,
+                onUpdateLimiter = viewModel::updateMasterLimiter,
+                onUpdateMaster = viewModel::updateMasterMixer,
+                onSelectSignalGenerator = viewModel::setSignalGeneratorMode,
+                onNavigate = viewModel::navigateTo
             )
             MixerPage.PARAMETRIC_EQ -> ParametricEqScreen(
                 uiState = uiState,
@@ -498,6 +522,10 @@ private fun MixerPageContent(
                 onUpdateMaster = viewModel::updateMasterMixer,
                 onUpdateCompressor = viewModel::updateMasterCompressor,
                 onUpdateLimiter = viewModel::updateMasterLimiter,
+                onUpdateBassEnhancer = viewModel::updateBassEnhancer,
+                onApplyBassProfile = viewModel::applyBassProfile,
+                onUpdateStereoSeparation = viewModel::updateStereoSeparation,
+                onSelectStereoFocus = viewModel::selectStereoChannelFocus,
                 onSelectOutputBus = viewModel::selectOutputBus,
                 onSelectOutputDevice = viewModel::selectOutputDevice,
                 onNavigate = viewModel::navigateTo
