@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.audio.models.AudioTrack
+import com.example.audio.models.ParametricEqParameters
+import com.example.audio.models.GraphicEqParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -18,6 +21,63 @@ class LocalAudioPlayerController(private val context: Context) {
 
     private var mediaPlayer: MediaPlayer? = null
     private var currentUri: Uri? = null
+    private var equalizer: Equalizer? = null
+    private var parametricEq = ParametricEqParameters()
+    private var graphicEq = GraphicEqParameters()
+
+    /** True only while a platform Equalizer is attached to the active MediaPlayer session. */
+    fun isDspConnected(): Boolean = equalizer?.let { runCatching { it.enabled }.getOrDefault(false) } == true
+
+    fun applyParametricEq(params: ParametricEqParameters) {
+        parametricEq = params
+        applyEqualizerBands()
+    }
+
+    fun applyGraphicEq(params: GraphicEqParameters) {
+        graphicEq = params
+        applyEqualizerBands()
+    }
+
+    private fun applyEqualizerBands() {
+        val eq = equalizer ?: return
+        runCatching {
+            val range = eq.bandLevelRange
+            val count = eq.numberOfBands.toInt()
+            for (i in 0 until count) {
+                val centerHz = eq.getCenterFreq(i.toShort()).toFloat() / 1000f
+                var gainDb = 0f
+                if (!parametricEq.bypassed) {
+                    parametricEq.bands.filter { it.enabled }.forEach { band ->
+                        val widthOctaves = (1.4f / band.q.coerceAtLeast(0.3f)).coerceIn(0.12f, 3f)
+                        val distance = kotlin.math.ln(centerHz / band.frequencyHz.coerceAtLeast(20f)) /
+                            (kotlin.math.ln(2f) * widthOctaves)
+                        gainDb += band.gainDb * kotlin.math.exp(-0.5f * distance * distance)
+                    }
+                }
+                if (!graphicEq.bypassed && graphicEq.bandGainsDb.size == 31) {
+                    gainDb += interpolateGraphicGain(centerHz, graphicEq.bandGainsDb)
+                }
+                val millibels = (gainDb * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
+                eq.setBandLevel(i.toShort(), millibels.toShort())
+            }
+            eq.enabled = true
+        }
+    }
+
+    private fun interpolateGraphicGain(frequencyHz: Float, gains: List<Float>): Float {
+        val frequencies = GraphicEqParameters.ISO_31_FREQUENCIES_HZ
+        val f = frequencyHz.coerceIn(frequencies.first(), frequencies.last())
+        val logF = kotlin.math.ln(f)
+        for (i in 0 until frequencies.lastIndex) {
+            val a = kotlin.math.ln(frequencies[i])
+            val b = kotlin.math.ln(frequencies[i + 1])
+            if (logF in a..b) {
+                val t = ((logF - a) / (b - a)).coerceIn(0f, 1f)
+                return gains[i] + (gains[i + 1] - gains[i]) * t
+            }
+        }
+        return gains.last()
+    }
 
     suspend fun resolveAudioTrack(uri: Uri): AudioTrack? = withContext(Dispatchers.IO) {
         runCatching {
@@ -67,7 +127,8 @@ class LocalAudioPlayerController(private val context: Context) {
         track: AudioTrack,
         onPreparedDuration: (Long) -> Unit,
         onCompletion: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onAudioEffectState: (Boolean, String) -> Unit
     ) {
         val uri = Uri.parse(track.uriString)
         releasePlayer()
@@ -77,6 +138,19 @@ class LocalAudioPlayerController(private val context: Context) {
         try {
             player.setDataSource(context, uri)
             player.setOnPreparedListener { mp ->
+                runCatching {
+                    equalizer?.release()
+                    equalizer = Equalizer(0, mp.audioSessionId).also { effect ->
+                        effect.enabled = true
+                    }
+                    applyEqualizerBands()
+                }.onSuccess {
+                    onAudioEffectState(true, "Android Equalizer attached to local playback")
+                }.onFailure { error ->
+                    runCatching { equalizer?.release() }
+                    equalizer = null
+                    onAudioEffectState(false, error.message ?: "Android Equalizer unavailable on this device")
+                }
                 onPreparedDuration(mp.duration.toLong().coerceAtLeast(0L))
                 mp.start()
             }
@@ -131,6 +205,8 @@ class LocalAudioPlayerController(private val context: Context) {
     }
 
     fun releasePlayer() {
+        runCatching { equalizer?.release() }
+        equalizer = null
         runCatching { mediaPlayer?.stop() }
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null
