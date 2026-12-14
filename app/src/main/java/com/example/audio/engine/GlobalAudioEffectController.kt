@@ -167,7 +167,8 @@ class AndroidSessionEqualizerHandle(
  * Robust, multi-layered hardware audio effect handle:
  * Runs high-priority Hardware Equalizer + BassBoost + 3D Virtualizer + LoudnessEnhancer
  * with optional DynamicsProcessing (API 28+) as an enhancement.
- * Guarantees working external audio (YouTube, Spotify, System-wide) on all Android devices.
+ * Uses the connected audio session when the Android/OEM audio stack grants control.
+ * Third-party playback is not guaranteed to expose a controllable session on every device.
  */
 class AndroidComprehensiveAudioEffectHandle(
     val sessionId: Int = 0,
@@ -178,11 +179,17 @@ class AndroidComprehensiveAudioEffectHandle(
     private val bassBoost: BassBoost? = null
     private val virtualizer: Virtualizer? = null
     private val loudness: LoudnessEnhancer? = null
-    private val dynamics: DynamicsProcessing? = null
+    // Prefer Android's 31-band DynamicsProcessing when the platform supports it.
+    // Fall back to the device hardware Equalizer on older/unsupported devices.
+    private val dynamics: DynamicsProcessing? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { createDynamicsProcessingSafely(priority, sessionId) }.getOrNull()
+        } else null
 
     override val backendLabel: String
         get() = buildString {
-            append("HW EQ (${hardwareEq?.numberOfBands ?: 5} แบนด์)")
+            if (dynamics != null) append("Android DynamicsProcessing (31 แบนด์)")
+            else append("HW EQ (${hardwareEq?.numberOfBands ?: 0} แบนด์)")
             if (bassBoost != null) append(" + เบสบูสต์")
             if (virtualizer != null) append(" + 3D เซอร์ราวด์")
             if (loudness != null) append(" + เพิ่มความดัง")
@@ -192,15 +199,31 @@ class AndroidComprehensiveAudioEffectHandle(
         }
 
     override val bandCount: Int
-        get() = hardwareEq?.numberOfBands?.toInt() ?: 5
+        get() = if (dynamics != null) GraphicEqParameters.ISO_31_FREQUENCIES_HZ.size
+        else hardwareEq?.numberOfBands?.toInt() ?: 0
 
-    override fun hasControl(): Boolean =
-        hardwareEq?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
+    override fun hasControl(): Boolean {
+        val dpControl = dynamics?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
+        val eqControl = hardwareEq?.let { runCatching { it.hasControl() }.getOrDefault(false) } ?: false
+        return dpControl || eqControl
+    }
 
-    override fun getEnabled(): Boolean =
-        hardwareEq?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
+    override fun getEnabled(): Boolean {
+        val dpEnabled = dynamics?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
+        val eqEnabled = hardwareEq?.let { runCatching { it.enabled }.getOrDefault(false) } ?: false
+        return dpEnabled || eqEnabled
+    }
 
     override fun setEnabled(enabled: Boolean): Int {
+        val dp = dynamics
+        if (dp != null) {
+            val dpResult = runCatching { dp.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
+            if (dpResult == AudioEffect.SUCCESS) {
+                // Avoid cascading the same EQ curve through two hardware effects.
+                runCatching { hardwareEq?.setEnabled(false) }
+                return dpResult
+            }
+        }
         val eq = hardwareEq ?: return AudioEffect.ERROR
         return runCatching { eq.setEnabled(enabled) }.getOrDefault(AudioEffect.ERROR)
     }
@@ -212,24 +235,30 @@ class AndroidComprehensiveAudioEffectHandle(
         master: MasterMixerParameters,
         dspConfig: DspConfiguration
     ) {
-        // 1. Hardware Multi-Band Equalizer
-        hardwareEq?.let { eq ->
-            if (runCatching { eq.hasControl() }.getOrDefault(false)) {
-                val bands = eq.numberOfBands.toInt()
-                val range = eq.bandLevelRange
-                val minMb = range.getOrElse(0) { -1500 }.toInt()
-                val maxMb = range.getOrElse(1) { 1500 }.toInt()
-                for (b in 0 until bands) {
-                    val bandIdx = b.toShort()
-                    val centerFreqHz = eq.getCenterFreq(bandIdx) / 1000f
-                    val totalDb = if (master.masterBypass) 0f else {
-                        val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(centerFreqHz, peq)
-                        val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(centerFreqHz, geq.bandGainsDb)
-                        val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(centerFreqHz, master.bassEnhancer) else 0f
-                        peqDb + geqDb + bassDb
+        // Prefer a true 31-band platform DSP. The hardware EQ is used only as fallback.
+        val dp = dynamics
+        if (dp != null && runCatching { dp.hasControl() }.getOrDefault(false)) {
+            runCatching { applyDynamicsProcessingInternal(dp, peq, geq, fxSlots, master, dspConfig) }
+            runCatching { hardwareEq?.setEnabled(false) }
+        } else {
+            hardwareEq?.let { eq ->
+                if (runCatching { eq.hasControl() }.getOrDefault(false)) {
+                    val bands = eq.numberOfBands.toInt()
+                    val range = eq.bandLevelRange
+                    val minMb = range.getOrElse(0) { -1500 }.toInt()
+                    val maxMb = range.getOrElse(1) { 1500 }.toInt()
+                    for (b in 0 until bands) {
+                        val bandIdx = b.toShort()
+                        val centerFreqHz = eq.getCenterFreq(bandIdx) / 1000f
+                        val totalDb = if (master.masterBypass) 0f else {
+                            val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(centerFreqHz, peq)
+                            val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(centerFreqHz, geq.bandGainsDb)
+                            val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(centerFreqHz, master.bassEnhancer) else 0f
+                            peqDb + geqDb + bassDb
+                        }
+                        val levelMb = (totalDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
+                        runCatching { eq.setBandLevel(bandIdx, levelMb) }
                     }
-                    val levelMb = (totalDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
-                    runCatching { eq.setBandLevel(bandIdx, levelMb) }
                 }
             }
         }
