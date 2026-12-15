@@ -27,11 +27,11 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Build Debug APK
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/phase-2-session-master-mixer'
         run: ./gradlew :app:assembleDebug --console=plain
 
       - name: Upload Debug APK Artifact
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/phase-2-session-master-mixer'
         uses: actions/upload-artifact@v4
         with:
           name: mixer360-pro-debug-apk
