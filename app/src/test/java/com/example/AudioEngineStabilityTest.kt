@@ -107,6 +107,50 @@ class AudioEngineStabilityTest {
         }
     }
 
+    private class FakeSessionAudioEffect(
+        initialControl: Boolean = false
+    ) : SessionAudioEffectHandle {
+        override val backendLabel: String = "Fake external session EQ"
+        override val bandCount: Int = 5
+        var controlState = initialControl
+        var enabledState = false
+        var released = false
+        var applyCount = 0
+        private var controlListener: ((Boolean) -> Unit)? = null
+        private var enableListener: ((Boolean) -> Unit)? = null
+
+        override fun hasControl(): Boolean = controlState
+        override fun getEnabled(): Boolean = enabledState
+        override fun setEnabled(enabled: Boolean): Int {
+            enabledState = enabled
+            enableListener?.invoke(enabled)
+            return AudioEffect.SUCCESS
+        }
+        override fun applyConsoleState(
+            peq: ParametricEqParameters,
+            geq: GraphicEqParameters,
+            fxSlots: List<FxSlotParameters>,
+            master: MasterMixerParameters,
+            dspConfig: DspConfiguration
+        ) {
+            applyCount++
+        }
+        override fun setControlStatusListener(listener: (hasControl: Boolean) -> Unit) {
+            controlListener = listener
+        }
+        override fun setEnableStatusListener(listener: (isEnabled: Boolean) -> Unit) {
+            enableListener = listener
+        }
+        override fun release() {
+            released = true
+            enabledState = false
+        }
+        fun simulateControlChanged(granted: Boolean) {
+            controlState = granted
+            controlListener?.invoke(granted)
+        }
+    }
+
     @Test
     fun pauseResumeAndSeek_preserveExactPositionWithoutRestartingAtZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -285,6 +329,46 @@ class AudioEngineStabilityTest {
         failingController.setGlobalEqEnabled(true)
         assertEquals(GlobalEqState.UNSUPPORTED, failingController.snapshot.value.state)
         assertFalse(failingController.snapshot.value.hasControl)
+    }
+
+    @Test
+    fun globalAudioEffectController_tracksExternalSessionsAndPreservesThemAcrossToggle() {
+        val handlesBySession = mutableMapOf<Int, MutableList<FakeSessionAudioEffect>>()
+        val controller = GlobalAudioEffectController(SessionAudioEffectFactory { sessionId ->
+            FakeSessionAudioEffect(initialControl = false).also { fake ->
+                handlesBySession.getOrPut(sessionId) { mutableListOf() }.add(fake)
+            }
+        })
+
+        controller.onAudioSessionOpened(42)
+        controller.onAudioSessionOpened(42) // duplicate OPEN must not duplicate the tracked session
+        assertEquals(1, controller.snapshot.value.activeSessionCount)
+
+        controller.setGlobalEqEnabled(true)
+        val firstExternalHandle = handlesBySession.getValue(42).single()
+        assertFalse(firstExternalHandle.released)
+        assertEquals(GlobalEqState.NO_CONTROL, controller.snapshot.value.state)
+
+        firstExternalHandle.simulateControlChanged(true)
+        assertEquals(GlobalEqState.CONTROL_ACTIVE, controller.snapshot.value.state)
+        assertTrue(firstExternalHandle.applyCount > 0)
+
+        // Disabling releases effect objects but must not forget the still-open player session.
+        controller.setGlobalEqEnabled(false)
+        assertTrue(firstExternalHandle.released)
+        assertEquals(1, controller.snapshot.value.activeSessionCount)
+
+        // Re-enabling recreates an effect for the still-open session without waiting for another OPEN.
+        controller.setGlobalEqEnabled(true)
+        assertEquals(2, handlesBySession.getValue(42).size)
+        val recreatedHandle = handlesBySession.getValue(42).last()
+        assertFalse(recreatedHandle.released)
+        assertEquals(1, controller.snapshot.value.activeSessionCount)
+
+        controller.onAudioSessionClosed(42)
+        assertTrue(recreatedHandle.released)
+        assertEquals(0, controller.snapshot.value.activeSessionCount)
+        controller.release()
     }
 
     @Test
