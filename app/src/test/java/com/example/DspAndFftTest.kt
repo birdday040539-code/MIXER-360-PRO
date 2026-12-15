@@ -41,6 +41,18 @@ class DspAndFftTest {
         return sqrt(sum / samples.size).toFloat()
     }
 
+
+    private fun projectedAmplitude(samples: FloatArray, freqHz: Float, sampleRateHz: Int, start: Int = 0): Float {
+        var dot = 0.0
+        var norm = 0.0
+        for (n in start until samples.size) {
+            val reference = sin(2.0 * PI * freqHz * n / sampleRateHz)
+            dot += samples[n] * reference
+            norm += reference * reference
+        }
+        return (dot / norm.coerceAtLeast(1e-9)).toFloat()
+    }
+
     @Test
     fun dspProcessor_parametricEqBoosts1kHzAndAttenuatesWithHpfAndLpf() {
         val sr = 48000
@@ -324,6 +336,70 @@ class DspAndFftTest {
         dsp.processBlock(lHigh, rHigh, frames)
         val outHighRms = rms(lHigh.copyOfRange(1024, frames))
         assertEquals("Expected 4 kHz highs to remain clean near $dryHighRms", dryHighRms, outHighRms, 0.03f)
+    }
+
+    @Test
+    fun dspProcessor_bassEnhancerDoesNotDuckMidrangeThroughMasterCompressor() {
+        val sr = 48000
+        val frames = 8192
+        val input = FloatArray(frames) { n ->
+            (
+                0.32 * sin(2.0 * PI * 60.0 * n / sr) +
+                0.12 * sin(2.0 * PI * 1000.0 * n / sr)
+            ).toFloat()
+        }
+        val compressor = MasterCompressorParams(
+            enabled = true,
+            thresholdDb = -24f,
+            ratio = 6f,
+            attackMs = 1f,
+            releaseMs = 80f,
+            makeupDb = 0f
+        )
+        val referenceDsp = RealTimeDspProcessor(sr).apply {
+            updateFxSlots(emptyList())
+            updateMasterMixer(
+                MasterMixerParameters(
+                    compressor = compressor,
+                    limiter = MasterLimiterParams(enabled = false),
+                    bassEnhancer = BassEnhancerParams(enabled = false)
+                )
+            )
+        }
+        val bassDsp = RealTimeDspProcessor(sr).apply {
+            updateFxSlots(emptyList())
+            updateMasterMixer(
+                MasterMixerParameters(
+                    compressor = compressor,
+                    limiter = MasterLimiterParams(enabled = false),
+                    bassEnhancer = BassEnhancerParams(
+                        enabled = true,
+                        centerFreqHz = 55f,
+                        subBoostDb = 12f,
+                        harmonicDrivePercent = 80f,
+                        punchPercent = 90f,
+                        subMonoFocus = true
+                    )
+                )
+            )
+        }
+
+        val referenceL = input.copyOf()
+        val referenceR = input.copyOf()
+        val bassL = input.copyOf()
+        val bassR = input.copyOf()
+        referenceDsp.processBlock(referenceL, referenceR, frames)
+        bassDsp.processBlock(bassL, bassR, frames)
+
+        val referenceMid = projectedAmplitude(referenceL, 1000f, sr, 1024)
+        val bassMid = projectedAmplitude(bassL, 1000f, sr, 1024)
+        assertEquals(
+            "SUB enhancement must not make the 1 kHz midrange quieter via broadband compression",
+            referenceMid,
+            bassMid,
+            0.015f
+        )
+        assertTrue("Bass engine output must remain finite", bassL.all { it.isFinite() })
     }
 
     @Test
