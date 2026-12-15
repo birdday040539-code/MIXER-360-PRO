@@ -273,7 +273,7 @@ class AndroidComprehensiveAudioEffectHandle(
                         val peqDb = if (peq.bypassed) 0f else EqMath.computeCombinedMagnitudeDb(centerFreqHz, peq)
                         val geqDb = if (geq.bypassed) 0f else interpolateGeqDb(centerFreqHz, geq.bandGainsDb)
                         val bassDb = if (master.bassEnhancer.enabled) computeBassCurveDb(centerFreqHz, master.bassEnhancer) else 0f
-                        (peqDb + geqDb + bassDb).coerceIn(-24f, 24f)
+                        (peqDb + geqDb + bassDb).coerceIn(-12f, 12f)
                     }
                     val levelMb = (totalDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
                     runCatching { eq.setBandLevel(bandIdx, levelMb) }
@@ -733,13 +733,11 @@ private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
 
 private fun computeBassCurveDb(freqHz: Float, bass: BassEnhancerParams): Float {
     if (!bass.enabled || freqHz > 200f) return 0f
-    val center = bass.centerFreqHz.coerceIn(35f, 95f)
+    val center = bass.centerFreqHz.coerceIn(35f, 110f)
     val octDist = ln((freqHz.coerceAtLeast(20f) / center).toDouble()) / ln(2.0)
     val bell = exp(-0.5 * (octDist / 0.75) * (octDist / 0.75)).toFloat()
-    val subPart = (bass.subBoostDb.coerceIn(0f, 15f) + (bass.punchPercent / 100f) * 3.5f) * bell
-    val harmonicFreq = center * 1.8f
-    val harmOctDist = ln((freqHz.coerceAtLeast(20f) / harmonicFreq).toDouble()) / ln(2.0)
-    val harmBell = exp(-0.5 * (harmOctDist / 0.60) * (harmOctDist / 0.60)).toFloat()
-    val harmPart = (bass.harmonicDrivePercent / 100f) * 5.0f * harmBell
-    return (subPart + harmPart).coerceIn(0f, 16f)
+    // External Android AudioEffect can apply a static EQ contour only. Do not fake
+    // transient punch or harmonic saturation with a large EQ boost; those DSP stages
+    // are available in the app's PCM engine, not in generic system EQ effects.
+    return (bass.subBoostDb.coerceIn(0f, 15f) * bell).coerceIn(0f, 9f)
 }
