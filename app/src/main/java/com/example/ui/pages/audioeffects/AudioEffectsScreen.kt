@@ -119,6 +119,34 @@ fun AudioEffectsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
+                        text = "SUB CENTER: ${bass.centerFreqHz.toInt()} Hz",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+                Slider(
+                    value = bass.centerFreqHz,
+                    onValueChange = { hz ->
+                        onUpdateBassEnhancer { it.copy(enabled = true, centerFreqHz = hz, profileName = "Custom") }
+                    },
+                    valueRange = 35f..110f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = SignalCoral,
+                        activeTrackColor = SignalCoral,
+                        inactiveTrackColor = StudioInsetWell
+                    ),
+                    modifier = Modifier.testTag("sfx_bass_freq_slider")
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
                         text = "SUB BOOST: +${String.format(Locale.US, "%.1f", bass.subBoostDb)} dB",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -172,6 +200,34 @@ fun AudioEffectsScreen(
                         inactiveTrackColor = StudioInsetWell
                     ),
                     modifier = Modifier.testTag("sfx_bass_drive_slider")
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "TRANSIENT PUNCH: ${bass.punchPercent.toInt()}%",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+                Slider(
+                    value = bass.punchPercent,
+                    onValueChange = { punch ->
+                        onUpdateBassEnhancer { it.copy(enabled = true, punchPercent = punch, profileName = "Custom") }
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = SignalEmerald,
+                        activeTrackColor = SignalEmerald,
+                        inactiveTrackColor = StudioInsetWell
+                    ),
+                    modifier = Modifier.testTag("sfx_bass_punch_slider")
+                )
+                ConsoleToggleChip(
+                    label = if (bass.subMonoFocus) "SUB-MONO LOCK: ON" else "SUB-MONO LOCK: OFF",
+                    checked = bass.subMonoFocus,
+                    activeColor = SignalCyan,
+                    testTag = "sfx_bass_mono_focus",
+                    onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = !it.subMonoFocus) } }
                 )
             }
         }
