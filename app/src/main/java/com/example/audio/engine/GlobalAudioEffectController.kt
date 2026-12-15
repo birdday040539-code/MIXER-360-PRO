@@ -82,7 +82,7 @@ fun interface SessionEqualizerFactory {
 }
 
 fun interface SessionAudioEffectFactory {
-    fun createSessionZeroEffect(): SessionAudioEffectHandle
+    fun createSessionEffect(sessionId: Int): SessionAudioEffectHandle
 }
 
 class EqualizerEffectAdapter(
@@ -461,63 +461,58 @@ class AndroidComprehensiveAudioEffectHandle(
  * active media player sessions (Spotify, YouTube Music, etc.).
  */
 class GlobalAudioEffectController(
-    private val effectFactory: SessionAudioEffectFactory = SessionAudioEffectFactory {
-        AndroidComprehensiveAudioEffectHandle(sessionId = 0, priority = 1000)
+    private val effectFactory: SessionAudioEffectFactory = SessionAudioEffectFactory { sessionId ->
+        AndroidComprehensiveAudioEffectHandle(sessionId = sessionId, priority = 1000)
     }
 ) {
-    // Convenience constructor for Equalizer-specific unit tests
     constructor(equalizerFactory: SessionEqualizerFactory) : this(
-        effectFactory = SessionAudioEffectFactory {
-            EqualizerEffectAdapter(equalizerFactory.createSessionZeroEqualizer())
+        effectFactory = SessionAudioEffectFactory { sessionId ->
+            if (sessionId == 0) EqualizerEffectAdapter(equalizerFactory.createSessionZeroEqualizer())
+            else AndroidComprehensiveAudioEffectHandle(sessionId = sessionId, priority = 1000)
         }
     )
 
     companion object {
         var sharedInstance: GlobalAudioEffectController? = null
             private set
+        private const val MAX_TRACKED_MEDIA_SESSIONS = 16
     }
 
     private val lock = Any()
     private var handle: SessionAudioEffectHandle? = null
     private val extraSessionHandles = mutableMapOf<Int, SessionAudioEffectHandle>()
+    private val activeSessionIds = linkedSetOf<Int>()
     private var requestedEnabled = false
     private var lastPeq = ParametricEqParameters()
     private var lastGeq = GraphicEqParameters()
     private var lastFxSlots = FxLibrary.createDefault8Slots()
     private var lastMaster = MasterMixerParameters()
     private var lastDspConfig = DspConfiguration()
+    private var lastError: String? = null
 
     private val _snapshot = MutableStateFlow(GlobalEqSnapshot())
     val snapshot: StateFlow<GlobalEqSnapshot> = _snapshot.asStateFlow()
 
-    init {
-        sharedInstance = this
-    }
+    init { sharedInstance = this }
 
     fun onAudioSessionOpened(sessionId: Int) {
         synchronized(lock) {
-            if (sessionId <= 0 || sessionId in extraSessionHandles) return
-            val extraHandle = runCatching {
-                AndroidComprehensiveAudioEffectHandle(sessionId = sessionId, priority = 1000)
-            }.getOrNull() ?: return
-
-            if (requestedEnabled) {
-                extraHandle.setEnabled(true)
-                if (extraHandle.hasControl()) {
-                    extraHandle.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
-                }
+            if (sessionId <= 0) return
+            if (sessionId !in activeSessionIds && activeSessionIds.size >= MAX_TRACKED_MEDIA_SESSIONS) return
+            activeSessionIds.add(sessionId)
+            if (requestedEnabled && sessionId !in extraSessionHandles) {
+                createAndConfigureHandleLocked(sessionId, isPrimary = false)
             }
-            extraSessionHandles[sessionId] = extraHandle
-            handle?.let { refreshSnapshotLocked(it, null) }
+            refreshSnapshotLocked()
         }
     }
 
     fun onAudioSessionClosed(sessionId: Int) {
         synchronized(lock) {
-            extraSessionHandles.remove(sessionId)?.let {
-                runCatching { it.release() }
-            }
-            handle?.let { refreshSnapshotLocked(it, null) }
+            if (sessionId <= 0) return
+            activeSessionIds.remove(sessionId)
+            extraSessionHandles.remove(sessionId)?.let { effect -> runCatching { effect.release() } }
+            refreshSnapshotLocked()
         }
     }
 
@@ -530,98 +525,31 @@ class GlobalAudioEffectController(
         dspConfig: DspConfiguration = lastDspConfig
     ) {
         synchronized(lock) {
-            lastPeq = peq
-            lastGeq = geq
-            lastFxSlots = fxSlots
-            lastMaster = master
-            lastDspConfig = dspConfig
+            updateCachedConsoleState(peq, geq, fxSlots, master, dspConfig)
             requestedEnabled = enabled
+            lastError = null
 
             if (!enabled) {
-                releaseHandleLocked()
+                releaseEffectHandlesLocked(clearTrackedSessions = false)
                 _snapshot.value = GlobalEqSnapshot(
                     requestedEnabled = false,
                     state = GlobalEqState.OFF,
                     hasControl = false,
                     effectEnabled = false,
                     bandCount = 0,
-                    activeSessionCount = 0,
+                    activeSessionCount = activeSessionIds.size,
                     statusMessage = "ปิดการปรับแต่งเสียงภายนอก — เสียงภายในแอปทำงานปกติ"
                 )
                 return
             }
 
-            try {
-                releaseHandleLocked()
-                val effect = effectFactory.createSessionZeroEffect()
-                handle = effect
-
-                effect.setControlStatusListener { controlGranted ->
-                    synchronized(lock) {
-                        if (!requestedEnabled || handle !== effect) return@synchronized
-                        if (controlGranted) {
-                            runCatching {
-                                effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
-                            }
-                        }
-                        refreshSnapshotLocked(effect, errorOverride = null)
-                    }
-                }
-
-                effect.setEnableStatusListener { isEnabled ->
-                    synchronized(lock) {
-                        if (!requestedEnabled || handle !== effect) return@synchronized
-                        refreshSnapshotLocked(
-                            effect,
-                            errorOverride = if (!isEnabled && requestedEnabled) {
-                                "ระบบเครื่องปิดการทำงานของ AudioEffect ภายนอก"
-                            } else null
-                        )
-                    }
-                }
-
-                val controlBeforeEnable = effect.hasControl()
-                val enableCode = effect.setEnabled(true)
-                if (enableCode != AudioEffect.SUCCESS && !effect.getEnabled()) {
-                    val codeLabel = when (enableCode) {
-                        AudioEffect.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
-                        AudioEffect.ERROR_BAD_VALUE -> "ERROR_BAD_VALUE"
-                        AudioEffect.ERROR_DEAD_OBJECT -> "ERROR_DEAD_OBJECT"
-                        else -> "code=$enableCode"
-                    }
-                    releaseHandleLocked()
-                    _snapshot.value = GlobalEqSnapshot(
-                        requestedEnabled = true,
-                        state = if (!controlBeforeEnable) GlobalEqState.NO_CONTROL else GlobalEqState.UNSUPPORTED,
-                        hasControl = false,
-                        effectEnabled = false,
-                        bandCount = 0,
-                        activeSessionCount = 0,
-                        statusMessage = if (!controlBeforeEnable) {
-                            "ไม่มีสิทธิ์ควบคุม ($codeLabel) — ระบบเครื่องหรือแอปอื่นถือสิทธิ์อยู่"
-                        } else {
-                            "เปิดใช้งาน AudioEffect ไม่สำเร็จ ($codeLabel)"
-                        }
-                    )
-                    return
-                }
-
-                if (effect.hasControl() && effect.getEnabled()) {
-                    effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig)
-                }
-                refreshSnapshotLocked(effect, errorOverride = null)
-            } catch (t: Throwable) {
-                releaseHandleLocked()
-                _snapshot.value = GlobalEqSnapshot(
-                    requestedEnabled = true,
-                    state = GlobalEqState.UNSUPPORTED,
-                    hasControl = false,
-                    effectEnabled = false,
-                    bandCount = 0,
-                    activeSessionCount = 0,
-                    statusMessage = "ระบบปรับเสียงภายนอกไม่พร้อมใช้งาน: ${t.message ?: t::class.simpleName}"
-                )
+            // Preserve open media session IDs and recreate their effect handles.
+            releaseEffectHandlesLocked(clearTrackedSessions = false)
+            createAndConfigureHandleLocked(sessionId = 0, isPrimary = true)
+            activeSessionIds.toList().forEach { sessionId ->
+                createAndConfigureHandleLocked(sessionId, isPrimary = false)
             }
+            refreshSnapshotLocked()
         }
     }
 
@@ -633,35 +561,22 @@ class GlobalAudioEffectController(
         dspConfig: DspConfiguration = lastDspConfig
     ) {
         synchronized(lock) {
-            lastPeq = peq
-            lastGeq = geq
-            lastFxSlots = fxSlots
-            lastMaster = master
-            lastDspConfig = dspConfig
-            val effect = handle ?: return
+            updateCachedConsoleState(peq, geq, fxSlots, master, dspConfig)
             if (!requestedEnabled) return
-            try {
-                if (effect.hasControl() && effect.getEnabled()) {
-                    effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig)
+
+            handle?.let { effect ->
+                if (effect.hasControlSafely() && effect.isEnabledSafely()) {
+                    runCatching { effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig) }
+                        .onFailure { lastError = it.message ?: it::class.simpleName }
                 }
-                for (extra in extraSessionHandles.values) {
-                    if (extra.hasControl() && extra.getEnabled()) {
-                        runCatching { extra.applyConsoleState(peq, geq, fxSlots, master, dspConfig) }
-                    }
-                }
-                refreshSnapshotLocked(effect, errorOverride = null)
-            } catch (t: Throwable) {
-                releaseHandleLocked()
-                _snapshot.value = GlobalEqSnapshot(
-                    requestedEnabled = requestedEnabled,
-                    state = GlobalEqState.UNSUPPORTED,
-                    hasControl = false,
-                    effectEnabled = false,
-                    bandCount = 0,
-                    activeSessionCount = 0,
-                    statusMessage = "ระบบปรับเสียงภายนอกขัดข้อง: ${t.message ?: "ข้อผิดพลาด"}"
-                )
             }
+            extraSessionHandles.values.toList().forEach { effect ->
+                if (effect.hasControlSafely() && effect.isEnabledSafely()) {
+                    runCatching { effect.applyConsoleState(peq, geq, fxSlots, master, dspConfig) }
+                        .onFailure { lastError = it.message ?: it::class.simpleName }
+                }
+            }
+            refreshSnapshotLocked()
         }
     }
 
@@ -672,56 +587,134 @@ class GlobalAudioEffectController(
     fun release() {
         synchronized(lock) {
             requestedEnabled = false
-            releaseHandleLocked()
+            releaseEffectHandlesLocked(clearTrackedSessions = true)
             _snapshot.value = GlobalEqSnapshot()
-            if (sharedInstance === this) {
-                sharedInstance = null
-            }
+            if (sharedInstance === this) sharedInstance = null
         }
     }
 
-    private fun releaseHandleLocked() {
+    private fun updateCachedConsoleState(
+        peq: ParametricEqParameters,
+        geq: GraphicEqParameters,
+        fxSlots: List<FxSlotParameters>,
+        master: MasterMixerParameters,
+        dspConfig: DspConfiguration
+    ) {
+        lastPeq = peq
+        lastGeq = geq
+        lastFxSlots = fxSlots
+        lastMaster = master
+        lastDspConfig = dspConfig
+    }
+
+    private fun createAndConfigureHandleLocked(sessionId: Int, isPrimary: Boolean) {
+        val effect = runCatching { effectFactory.createSessionEffect(sessionId) }.getOrElse {
+            lastError = it.message ?: it::class.simpleName
+            return
+        }
+
+        if (isPrimary) handle = effect else extraSessionHandles[sessionId] = effect
+
+        fun isCurrentHandle(): Boolean =
+            if (isPrimary) handle === effect else extraSessionHandles[sessionId] === effect
+
+        runCatching {
+            effect.setControlStatusListener { controlGranted ->
+                synchronized(lock) {
+                    if (!requestedEnabled || !isCurrentHandle()) return@synchronized
+                    if (controlGranted && effect.isEnabledSafely()) {
+                        runCatching {
+                            effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
+                        }.onFailure { lastError = it.message ?: it::class.simpleName }
+                    }
+                    refreshSnapshotLocked()
+                }
+            }
+        }.onFailure { lastError = it.message ?: it::class.simpleName }
+
+        runCatching {
+            effect.setEnableStatusListener {
+                synchronized(lock) {
+                    if (!requestedEnabled || !isCurrentHandle()) return@synchronized
+                    refreshSnapshotLocked()
+                }
+            }
+        }.onFailure { lastError = it.message ?: it::class.simpleName }
+
+        val enableCode = runCatching { effect.setEnabled(true) }.getOrDefault(AudioEffect.ERROR)
+        if (enableCode != AudioEffect.SUCCESS && !effect.isEnabledSafely()) {
+            lastError = when (enableCode) {
+                AudioEffect.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
+                AudioEffect.ERROR_BAD_VALUE -> "ERROR_BAD_VALUE"
+                AudioEffect.ERROR_DEAD_OBJECT -> "ERROR_DEAD_OBJECT"
+                else -> "AudioEffect enable failed (code=$enableCode)"
+            }
+        }
+
+        if (effect.hasControlSafely() && effect.isEnabledSafely()) {
+            runCatching {
+                effect.applyConsoleState(lastPeq, lastGeq, lastFxSlots, lastMaster, lastDspConfig)
+            }.onFailure { lastError = it.message ?: it::class.simpleName }
+        }
+    }
+
+    private fun releaseEffectHandlesLocked(clearTrackedSessions: Boolean) {
         handle?.let { runCatching { it.release() } }
         handle = null
-        for (extra in extraSessionHandles.values) {
-            runCatching { extra.release() }
-        }
+        extraSessionHandles.values.forEach { effect -> runCatching { effect.release() } }
         extraSessionHandles.clear()
+        if (clearTrackedSessions) activeSessionIds.clear()
     }
 
-    private fun refreshSnapshotLocked(effect: SessionAudioEffectHandle, errorOverride: String?) {
-        val hasControl = effect.hasControl()
-        val enabled = effect.getEnabled()
-        val bands = effect.bandCount
-        val totalSessions = 1 + extraSessionHandles.size
+    private fun refreshSnapshotLocked() {
+        val primaryHasControl = handle?.hasControlSafely() == true
+        val primaryEnabled = handle?.isEnabledSafely() == true
+        val controlledExternalSessions = extraSessionHandles.values.count {
+            it.hasControlSafely() && it.isEnabledSafely()
+        }
+        val anyControl = (primaryHasControl && primaryEnabled) || controlledExternalSessions > 0
+        val anyEnabled = primaryEnabled || extraSessionHandles.values.any { it.isEnabledSafely() }
+        val bands = extraSessionHandles.values.firstOrNull {
+            it.hasControlSafely() && it.isEnabledSafely()
+        }?.bandCount ?: handle?.bandCount ?: 0
 
-        val state: GlobalEqState
-        val msg: String
-        when {
-            !hasControl -> {
-                state = GlobalEqState.NO_CONTROL
-                msg = "เชื่อมต่อระบบเสียงแล้ว แต่ระบบเครื่องหรือแอปอื่นถือสิทธิ์ควบคุมอยู่"
-            }
-            !enabled -> {
-                state = GlobalEqState.UNSUPPORTED
-                msg = errorOverride ?: "มีสิทธิ์ควบคุม แต่ AudioEffect รายงานว่ายังไม่เปิดใช้งาน"
-            }
-            else -> {
-                state = GlobalEqState.CONTROL_ACTIVE
-                msg = "กำลังทำงาน ($totalSessions เซสชัน: ${effect.backendLabel}) • ปรับเสียง YouTube, Spotify และแอปภายนอกเรียลไทม์"
-            }
+        val state = when {
+            !requestedEnabled -> GlobalEqState.OFF
+            controlledExternalSessions > 0 || (primaryHasControl && primaryEnabled) -> GlobalEqState.CONTROL_ACTIVE
+            lastError != null && handle == null && extraSessionHandles.isEmpty() -> GlobalEqState.UNSUPPORTED
+            activeSessionIds.isNotEmpty() -> GlobalEqState.NO_CONTROL
+            handle == null -> GlobalEqState.UNSUPPORTED
+            else -> GlobalEqState.NO_CONTROL
+        }
+
+        val message = when {
+            !requestedEnabled -> "ปิดการปรับแต่งเสียงภายนอก — เสียงภายในแอปทำงานปกติ"
+            controlledExternalSessions > 0 ->
+                "AudioEffect ควบคุมได้ใน ${controlledExternalSessions} media session — ต้องทดสอบเสียงจริงบนอุปกรณ์"
+            primaryHasControl && primaryEnabled ->
+                "AudioEffect Session 0 เปิดใช้งาน แต่ยังยืนยันไม่ได้ว่าครอบคลุมเสียงจาก YouTube หรือ Spotify"
+            activeSessionIds.isNotEmpty() ->
+                "พบ ${activeSessionIds.size} media session แต่ยังไม่มีสิทธิ์ควบคุมเสียงของ session เหล่านั้น"
+            lastError != null -> "ระบบ AudioEffect มีข้อผิดพลาด: $lastError"
+            else -> "กำลังรอ media session จากแอปเพลง — Session 0 ยังไม่ยืนยันการครอบคลุมเสียงภายนอก"
         }
 
         _snapshot.value = GlobalEqSnapshot(
             requestedEnabled = requestedEnabled,
             state = state,
-            hasControl = hasControl,
-            effectEnabled = enabled,
+            hasControl = anyControl,
+            effectEnabled = anyEnabled,
             bandCount = bands,
-            activeSessionCount = totalSessions,
-            statusMessage = msg
+            activeSessionCount = activeSessionIds.size,
+            statusMessage = message
         )
     }
+
+    private fun SessionAudioEffectHandle.hasControlSafely(): Boolean =
+        runCatching { hasControl() }.getOrDefault(false)
+
+    private fun SessionAudioEffectHandle.isEnabledSafely(): Boolean =
+        runCatching { getEnabled() }.getOrDefault(false)
 }
 
 private fun interpolateGeqDb(freqHz: Float, gains: List<Float>): Float {
