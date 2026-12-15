@@ -28,10 +28,10 @@ class AudioEffectSessionReceiver : BroadcastReceiver() {
 
         when (action) {
             AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> {
-                GlobalAudioEffectController.sharedInstance?.onAudioSessionOpened(sessionId)
+                GlobalAudioEffectController.dispatchAudioSessionOpened(sessionId)
             }
             AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> {
-                GlobalAudioEffectController.sharedInstance?.onAudioSessionClosed(sessionId)
+                GlobalAudioEffectController.dispatchAudioSessionClosed(sessionId)
             }
         }
     }
