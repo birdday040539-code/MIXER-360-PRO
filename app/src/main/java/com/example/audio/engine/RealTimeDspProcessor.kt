@@ -351,15 +351,20 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
                 }
             }
 
-            // Stage 8.5: Sub-Bass & Punch Engine (before Master Comp / Limiter for safe headroom)
+            // Stage 9A: Master Bus Compressor.
+            // Detect the original mix BEFORE bass enhancement so sub-bass peaks do not
+            // trigger broadband gain reduction that makes vocals/mids sound quieter.
+            if (master.compressor.enabled) {
+                applyMasterCompressor(master.compressor, left, right, frames, sr)
+            }
+
+            // Stage 9B: Sub-Bass & Punch after broadband compression.
+            // The final limiter remains after this stage to protect against clipping.
             if (master.bassEnhancer.enabled) {
                 applyBassEnhancer(master.bassEnhancer, left, right, frames, sr)
             }
 
-            // Stage 9: Master Bus Compressor & Brickwall Limiter
-            if (master.compressor.enabled) {
-                applyMasterCompressor(master.compressor, left, right, frames, sr)
-            }
+            // Stage 9C: Brickwall Limiter (final peak protection)
             if (master.limiter.enabled) {
                 val ceiling = dbToLinear(master.limiter.ceilingDb).coerceIn(0.05f, 1f)
                 val relCoeff = exp(-1.0 / (master.limiter.releaseMs.coerceAtLeast(5f) * 0.001 * sr)).toFloat()
