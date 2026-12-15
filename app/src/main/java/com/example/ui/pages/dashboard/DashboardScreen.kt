@@ -268,8 +268,8 @@ fun DashboardScreen(
                     GlobalEqState.OFF -> TextSecondary
                 }
                 StudioModuleCard(
-                    title = "ระบบปรับแต่งเสียงภายนอก (YouTube, Spotify, ระบบเครื่อง)",
-                    subtitle = "Android AudioEffect System Hook (Session 0 & Media Apps)",
+                    title = "ระบบปรับแต่งเสียงภายนอก (Android AudioEffect)",
+                    subtitle = "Hardware EQ / AudioEffect • รองรับตามสิทธิ์ของเซสชันและอุปกรณ์",
                     accentColor = gColor,
                     headerAction = {
                         LedStatusPill(
@@ -318,7 +318,7 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "💡 เมื่อเปิดสวิตช์นี้ สามารถเปิดเพลงจาก YouTube หรือ Spotify แล้วปรับเสียง (EQ 30, เบสบูสต์, มิติ 3D, ความดัง) เสียงภายนอกจะเปลี่ยนตามทันที",
+                            text = "💡 ใช้ EQ และเอฟเฟกต์ฮาร์ดแวร์ที่ Android อนุญาตในเซสชันที่รองรับ จำนวนแบนด์และผลกับ YouTube / Spotify ขึ้นกับอุปกรณ์และแอป ส่วน DSP เต็มรูปแบบ เช่น 31-Band EQ, FX Rack, Harmonics และ Transient ใช้กับเส้นทางเสียงภายในแอป",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
