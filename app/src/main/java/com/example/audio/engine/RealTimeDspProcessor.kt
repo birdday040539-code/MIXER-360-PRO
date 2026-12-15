@@ -24,7 +24,7 @@ import kotlin.math.tanh
 /**
  * Real-time Float32 Stereo DSP Pipeline implementing all 10 console stages:
  * Input Gain -> 4-Band Parametric EQ + HPF/LPF -> 31-Band Graphic EQ ->
- * 8-Slot Hybrid FX Rack (Insert & Send/Return) -> Main Mixer -> Master Comp / Limiter.
+ * 8-Slot Hybrid FX Rack -> Master Compressor -> Sub-Bass/Punch -> Peak Limiter -> Main Mixer.
  */
 class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
 
@@ -382,7 +382,7 @@ class RealTimeDspProcessor(private var sampleRateHz: Int = 48000) {
             }
         }
 
-        // Stage 8: Main Mixer (Volume, Dim, Mute, Balance, L/R Separation & Stereo Width)
+        // Stage 10: Main Mixer (Volume, Dim, Mute, Balance, L/R Separation & Stereo Width)
         val sep = master.stereoSeparation
         val leftMuted = master.muted || sep.leftMuted
         val rightMuted = master.muted || sep.rightMuted
