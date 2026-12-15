@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 enum class GlobalEqState(val label: String) {
     OFF("ปิดการทำงาน (ใช้งานเฉพาะเสียงภายในแอป)"),
-    CONTROL_ACTIVE("ควบคุมเสียงภายนอกสำเร็จ (SESSION 0 & APPS ACTIVE)"),
+    CONTROL_ACTIVE("AudioEffect มีสิทธิ์ควบคุม — ยังไม่ยืนยันผลเสียงจริง"),
     NO_CONTROL("ไม่มีสิทธิ์ควบคุม (ระบบเครื่องหรือแอปอื่นถือสิทธิ์)"),
     UNSUPPORTED("ไม่รองรับ / เกิดข้อผิดพลาด")
 }
@@ -38,6 +38,7 @@ data class GlobalEqSnapshot(
     val effectEnabled: Boolean = false,
     val bandCount: Int = 0,
     val activeSessionCount: Int = 0,
+    val controlledSessionCount: Int = 0,
     val statusMessage: String = "ปิดการปรับแต่งเสียงภายนอก — เสียงภายในแอปทำงานปกติ"
 )
 
@@ -165,7 +166,7 @@ class AndroidSessionEqualizerHandle(
  * Robust, multi-layered hardware audio effect handle:
  * Runs high-priority Hardware Equalizer + BassBoost + 3D Virtualizer + LoudnessEnhancer
  * with optional DynamicsProcessing (API 28+) as an enhancement.
- * Guarantees working external audio (YouTube, Spotify, System-wide) on all Android devices.
+ * Availability and audible effect depend on the player session, Android build, and OEM audio policy.
  */
 class AndroidComprehensiveAudioEffectHandle(
     val sessionId: Int = 0,
@@ -180,7 +181,7 @@ class AndroidComprehensiveAudioEffectHandle(
         runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
     } else null
     // Fallback DynamicsProcessing ONLY if hardwareEq is absent on the device (prevents double-EQ and phase cancellation)
-    private val dynamics: DynamicsProcessing? = if (hardwareEq == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    // The external hardware-EQ path does not execute the app's full FX rack or full master chain.\n    // DynamicsProcessing is currently only a fallback when the hardware EQ is unavailable.\n    private val dynamics: DynamicsProcessing? = if (hardwareEq == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         runCatching { createDynamicsProcessingSafely(priority, sessionId) }.getOrNull()
     } else null
 
@@ -690,9 +691,9 @@ class GlobalAudioEffectController(
         val message = when {
             !requestedEnabled -> "ปิดการปรับแต่งเสียงภายนอก — เสียงภายในแอปทำงานปกติ"
             controlledExternalSessions > 0 ->
-                "AudioEffect ควบคุมได้ใน ${controlledExternalSessions} media session — ต้องทดสอบเสียงจริงบนอุปกรณ์"
+                "AudioEffect ได้สิทธิ์ควบคุม ${controlledExternalSessions} media session — ยังไม่ยืนยันว่าเสียงเปลี่ยนจริง; FX Rack และ Master chain ยังไม่รองรับครบในเส้นทางภายนอก"
             primaryHasControl && primaryEnabled ->
-                "AudioEffect Session 0 เปิดใช้งาน แต่ยังยืนยันไม่ได้ว่าครอบคลุมเสียงจาก YouTube หรือ Spotify"
+                "AudioEffect Session 0 เปิดใช้งาน แต่ไม่ยืนยันว่าครอบคลุมเสียง YouTube/Spotify; FX Rack และ Master chain ยังไม่รองรับครบในเส้นทางภายนอก"
             activeSessionIds.isNotEmpty() ->
                 "พบ ${activeSessionIds.size} media session แต่ยังไม่มีสิทธิ์ควบคุมเสียงของ session เหล่านั้น"
             lastError != null -> "ระบบ AudioEffect มีข้อผิดพลาด: $lastError"
@@ -706,6 +707,7 @@ class GlobalAudioEffectController(
             effectEnabled = anyEnabled,
             bandCount = bands,
             activeSessionCount = activeSessionIds.size,
+            controlledSessionCount = controlledExternalSessions,
             statusMessage = message
         )
     }
