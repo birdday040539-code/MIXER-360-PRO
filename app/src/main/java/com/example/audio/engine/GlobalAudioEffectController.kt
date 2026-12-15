@@ -181,7 +181,9 @@ class AndroidComprehensiveAudioEffectHandle(
         runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
     } else null
     // Fallback DynamicsProcessing ONLY if hardwareEq is absent on the device (prevents double-EQ and phase cancellation)
-    // The external hardware-EQ path does not execute the app's full FX rack or full master chain.\n    // DynamicsProcessing is currently only a fallback when the hardware EQ is unavailable.\n    private val dynamics: DynamicsProcessing? = if (hardwareEq == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    // The external hardware-EQ path does not execute the app's full FX rack or full master chain.
+    // DynamicsProcessing is currently only a fallback when the hardware EQ is unavailable.
+    private val dynamics: DynamicsProcessing? = if (hardwareEq == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         runCatching { createDynamicsProcessingSafely(priority, sessionId) }.getOrNull()
     } else null
 
