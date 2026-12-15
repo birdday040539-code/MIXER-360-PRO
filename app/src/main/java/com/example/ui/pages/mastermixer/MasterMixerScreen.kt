@@ -503,8 +503,10 @@ fun MasterMixerScreen(
                 }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioRotaryKnob(
                         label = "THRESH",
@@ -533,6 +535,16 @@ fun MasterMixerScreen(
                         defaultValue = 10f,
                         valueFormatter = { String.format(java.util.Locale.US, "%.1f ms", it) },
                         onValueChange = { v -> onUpdateCompressor { it.copy(attackMs = v) } },
+                        accentColor = SignalViolet,
+                        enabled = comp.enabled
+                    )
+                    StudioRotaryKnob(
+                        label = "RELEASE",
+                        value = comp.releaseMs,
+                        valueRange = 10f..500f,
+                        defaultValue = 120f,
+                        valueFormatter = { "${it.toInt()} ms" },
+                        onValueChange = { v -> onUpdateCompressor { it.copy(releaseMs = v) } },
                         accentColor = SignalViolet,
                         enabled = comp.enabled
                     )
