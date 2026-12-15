@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 enum class GlobalEqState(val label: String) {
     OFF("ปิดการทำงาน (ใช้งานเฉพาะเสียงภายในแอป)"),
-    CONTROL_ACTIVE("ควบคุมเสียงภายนอกสำเร็จ (SESSION 0 & APPS ACTIVE)"),
+    CONTROL_ACTIVE("AudioEffect ทำงานในเซสชันที่ระบบอนุญาต"),
     NO_CONTROL("ไม่มีสิทธิ์ควบคุม (ระบบเครื่องหรือแอปอื่นถือสิทธิ์)"),
     UNSUPPORTED("ไม่รองรับ / เกิดข้อผิดพลาด")
 }
@@ -281,21 +281,12 @@ class AndroidComprehensiveAudioEffectHandle(
             }
         }
 
-        // 2. Hardware BassBoost — Strictly disabled unless user explicitly turns on Bass Enhancer
-        bassBoost?.let { bb ->
-            if (runCatching { bb.hasControl() }.getOrDefault(false)) {
-                val bass = master.bassEnhancer
-                val shouldEnable = !masterBypassed && bass.enabled && bass.subBoostDb > 0f
-                if (!shouldEnable) {
-                    runCatching { bb.enabled = false }
-                } else {
-                    // Full robust hardware accent (up to 850 strength for tight solid punch)
-                    val strength = ((bass.subBoostDb / 15f) * 850f).roundToInt().coerceIn(0, 1000).toShort()
-                    runCatching { bb.setStrength(strength) }
-                    runCatching { bb.enabled = strength > 0 }
-                }
-            }
-        }
+        // 2. Do NOT stack Android BassBoost on top of the EQ bass curve.
+        // Many device effects apply hidden AGC/limiting and can duck the entire mix.
+        // Keep the native BassBoost disabled; the supported external bass contour is
+        // applied once through the hardware EQ bands. True transient/saturation DSP
+        // remains available only in the app's own PCM processing path.
+        bassBoost?.let { bb -> runCatching { bb.enabled = false } }
 
         // 3. Hardware 3D Virtualizer — Strictly disabled unless user actively sets Virtualizer > 0%
         // (Prevents the hollow, muffled, comb-filtering effect on speakers and earphones)
@@ -708,7 +699,7 @@ class GlobalAudioEffectController(
             }
             else -> {
                 state = GlobalEqState.CONTROL_ACTIVE
-                msg = "กำลังทำงาน ($totalSessions เซสชัน: ${effect.backendLabel}) • ปรับเสียง YouTube, Spotify และแอปภายนอกเรียลไทม์"
+                msg = "AudioEffect เปิดใช้งานแล้ว (${effect.backendLabel}) • ครอบคลุมเฉพาะเซสชันที่ Android อนุญาต ไม่รับประกันทุกแอปหรือทุกอุปกรณ์"
             }
         }
 
