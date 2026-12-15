@@ -232,60 +232,36 @@ fun AudioEffectsScreen(
             }
         }
 
-        // 1.5 LIVE VOCAL & TONE ENHANCEMENT (Sweet Vocal, Warm Sound, Crystal Clear, Smooth Treble)
+        // 1.5 VOCAL & TONE SHAPING — shortcuts to the actual EQ processors
         item {
-            val bass = master.bassEnhancer
             StudioModuleCard(
-                title = "LIVE VOCAL & TONE ENHANCEMENT",
-                subtitle = "Sweet Vocal • Warm Sound • Crystal Clear • Smooth Treble",
-                accentColor = SignalEmerald,
-                headerAction = {
-                    LedStatusPill(
-                        label = "LIVE DSP ACTIVE",
-                        ledColor = SignalEmerald,
-                        isActive = true
-                    )
-                }
+                title = "VOCAL & TONE SHAPING",
+                subtitle = "Use the real Parametric EQ and 31-Band Graphic EQ controls",
+                accentColor = SignalEmerald
             ) {
-                // Sweet Vocal toggle/slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SWEET VOCAL (Mellow Mid-High Air)",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = SignalEmerald
-                    )
-                }
                 Text(
-                    text = "Enhances vocal presence and warmth for YouTube/Spotify music & voice",
+                    text = "เลือกปรับย่านเสียงร้อง ความอุ่น ความใส และความถี่แหลมได้จาก EQ โดยตรง",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        ConsoleToggleChip(
-                            label = "SWEET OFF",
-                            checked = !bass.subMonoFocus,
-                            activeColor = SignalAmber,
-                            onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = false) } }
-                        )
+                    OutlinedButton(
+                        onClick = { onNavigate(MixerPage.PARAMETRIC_EQ) },
+                        border = BorderStroke(1.dp, StudioBorder),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("PARAMETRIC EQ", fontSize = 10.sp, color = TextPrimary)
                     }
-                    Box(modifier = Modifier.weight(1f)) {
-                        ConsoleToggleChip(
-                            label = "SWEET VOCAL ON",
-                            checked = bass.subMonoFocus,
-                            activeColor = SignalEmerald,
-                            onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = true) } }
-                        )
+                    OutlinedButton(
+                        onClick = { onNavigate(MixerPage.GRAPHIC_EQ) },
+                        border = BorderStroke(1.dp, StudioBorder),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("GRAPHIC EQ 31", fontSize = 10.sp, color = TextPrimary)
                     }
                 }
             }
