@@ -258,7 +258,7 @@ fun DashboardScreen(
                 }
             }
 
-            // 3. EXTERNAL AUDIO SESSION 0 EQ (Strictly separated from Local Float32 DSP)
+            // 3. EXTERNAL AUDIO EFFECT SESSION STATUS (separate from Local Float32 DSP)
             item {
                 val gEq = uiState.globalEqSnapshot
                 val gColor = when (gEq.state) {
@@ -268,12 +268,17 @@ fun DashboardScreen(
                     GlobalEqState.OFF -> TextSecondary
                 }
                 StudioModuleCard(
-                    title = "ระบบปรับแต่งเสียงภายนอก (YouTube, Spotify, ระบบเครื่อง)",
-                    subtitle = "Android AudioEffect System Hook (Session 0 & Media Apps)",
+                    title = "AudioEffect สำหรับเสียงจากแอปภายนอก (เมื่อแอปรองรับ)",
+                    subtitle = "Session 0 / Media Session • สิทธิ์ควบคุมและผลเสียงขึ้นกับ Android",
                     accentColor = gColor,
                     headerAction = {
                         LedStatusPill(
-                            label = if (gEq.hasControl && gEq.effectEnabled) "ควบคุมระบบสำเร็จ" else if (gEq.requestedEnabled) "กำลังเชื่อมต่อ" else "ปิดการทำงาน",
+                            label = when {
+                                gEq.controlledSessionCount > 0 -> "MEDIA SESSION CONTROL"
+                                gEq.hasControl && gEq.effectEnabled -> "SESSION 0 CONTROL"
+                                gEq.requestedEnabled -> "รอ Session/สิทธิ์"
+                                else -> "ปิดการทำงาน"
+                            },
                             ledColor = gColor,
                             isActive = gEq.requestedEnabled
                         )
@@ -318,7 +323,7 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "💡 เมื่อเปิดสวิตช์นี้ สามารถเปิดเพลงจาก YouTube หรือ Spotify แล้วปรับเสียง (EQ 30, เบสบูสต์, มิติ 3D, ความดัง) เสียงภายนอกจะเปลี่ยนตามทันที",
+                            text = "💡 การมี Session หรือสิทธิ์ควบคุมยังไม่ยืนยันว่าเสียงเปลี่ยนจริง และเส้นทาง AudioEffect ภายนอกยังไม่รองรับ FX Rack, Compressor/Limiter และ Master chain ครบถ้วน ต้องทดสอบกับแอปและอุปกรณ์จริง",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
