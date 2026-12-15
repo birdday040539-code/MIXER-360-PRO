@@ -484,26 +484,26 @@ class GlobalAudioEffectController(
 
         fun dispatchAudioSessionOpened(sessionId: Int) {
             if (sessionId <= 0) return
-            synchronized(pendingSessionLock) {
-                val controller = sharedInstance
-                if (controller != null) {
-                    controller.onAudioSessionOpened(sessionId)
-                } else if (pendingSessionIds.size < MAX_TRACKED_MEDIA_SESSIONS) {
-                    pendingSessionIds.add(sessionId)
+            val controller = synchronized(pendingSessionLock) {
+                sharedInstance ?: run {
+                    if (pendingSessionIds.size < MAX_TRACKED_MEDIA_SESSIONS) {
+                        pendingSessionIds.add(sessionId)
+                    }
+                    null
                 }
             }
+            controller?.onAudioSessionOpened(sessionId)
         }
 
         fun dispatchAudioSessionClosed(sessionId: Int) {
             if (sessionId <= 0) return
-            synchronized(pendingSessionLock) {
-                val controller = sharedInstance
-                if (controller != null) {
-                    controller.onAudioSessionClosed(sessionId)
-                } else {
+            val controller = synchronized(pendingSessionLock) {
+                sharedInstance ?: run {
                     pendingSessionIds.remove(sessionId)
+                    null
                 }
             }
+            controller?.onAudioSessionClosed(sessionId)
         }
     }
 
@@ -523,11 +523,11 @@ class GlobalAudioEffectController(
     val snapshot: StateFlow<GlobalEqSnapshot> = _snapshot.asStateFlow()
 
     init {
-        synchronized(pendingSessionLock) {
+        val pendingSessions = synchronized(pendingSessionLock) {
             sharedInstance = this
-            pendingSessionIds.toList().forEach { onAudioSessionOpened(it) }
-            pendingSessionIds.clear()
+            pendingSessionIds.toList().also { pendingSessionIds.clear() }
         }
+        pendingSessions.forEach { onAudioSessionOpened(it) }
     }
 
     fun onAudioSessionOpened(sessionId: Int) {
