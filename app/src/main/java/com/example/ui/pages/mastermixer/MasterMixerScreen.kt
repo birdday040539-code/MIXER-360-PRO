@@ -567,7 +567,7 @@ fun MasterMixerScreen(
             val lim = master.limiter
             StudioModuleCard(
                 title = "MASTER BRICKWALL LIMITER",
-                subtitle = "True-Peak Protection Stage",
+                subtitle = "Sample-Peak Safety Ceiling",
                 accentColor = if (lim.enabled) SignalCoral else TextMuted,
                 headerAction = {
                     LedStatusPill(
