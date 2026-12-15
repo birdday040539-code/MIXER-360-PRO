@@ -3,6 +3,7 @@ package com.example.ui.pages.audioeffects
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -172,6 +173,65 @@ fun AudioEffectsScreen(
                     ),
                     modifier = Modifier.testTag("sfx_bass_drive_slider")
                 )
+            }
+        }
+
+        // 1.5 LIVE VOCAL & TONE ENHANCEMENT (Sweet Vocal, Warm Sound, Crystal Clear, Smooth Treble)
+        item {
+            val bass = master.bassEnhancer
+            StudioModuleCard(
+                title = "LIVE VOCAL & TONE ENHANCEMENT",
+                subtitle = "Sweet Vocal • Warm Sound • Crystal Clear • Smooth Treble",
+                accentColor = SignalEmerald,
+                headerAction = {
+                    LedStatusPill(
+                        label = "LIVE DSP ACTIVE",
+                        ledColor = SignalEmerald,
+                        isActive = true
+                    )
+                }
+            ) {
+                // Sweet Vocal toggle/slider
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SWEET VOCAL (Mellow Mid-High Air)",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = SignalEmerald
+                    )
+                }
+                Text(
+                    text = "Enhances vocal presence and warmth for YouTube/Spotify music & voice",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        ConsoleToggleChip(
+                            label = "SWEET OFF",
+                            checked = !bass.subMonoFocus,
+                            activeColor = SignalAmber,
+                            onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = false) } }
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        ConsoleToggleChip(
+                            label = "SWEET VOCAL ON",
+                            checked = bass.subMonoFocus,
+                            activeColor = SignalEmerald,
+                            onClick = { onUpdateBassEnhancer { it.copy(subMonoFocus = true) } }
+                        )
+                    }
+                }
             }
         }
 

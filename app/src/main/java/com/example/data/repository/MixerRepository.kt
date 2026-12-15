@@ -71,6 +71,51 @@ class MixerRepository(
                     payloadJson = snapshotAdapter.toJson(liveWarmPayload)
                 )
             )
+            val edmPayload = flatPayload.copy(
+                parametricEq = EqMath.parametricPresets.getValue("EDM Festival"),
+                graphicEq = GraphicEqParameters(
+                    bypassed = false,
+                    bandGainsDb = EqMath.graphicPresets.getValue("Club & EDM"),
+                    activePresetName = "Club & EDM"
+                )
+            )
+            dao.insertPreset(
+                PresetEntity(
+                    name = "EDM Festival Punch",
+                    category = "Factory",
+                    payloadJson = snapshotAdapter.toJson(edmPayload)
+                )
+            )
+            val hiphopPayload = flatPayload.copy(
+                parametricEq = EqMath.parametricPresets.getValue("Deep Sub Bass"),
+                graphicEq = GraphicEqParameters(
+                    bypassed = false,
+                    bandGainsDb = EqMath.graphicPresets.getValue("Hip-Hop Heavy"),
+                    activePresetName = "Hip-Hop Heavy"
+                )
+            )
+            dao.insertPreset(
+                PresetEntity(
+                    name = "Hip-Hop Sub Heavy",
+                    category = "Factory",
+                    payloadJson = snapshotAdapter.toJson(hiphopPayload)
+                )
+            )
+            val rockPayload = flatPayload.copy(
+                parametricEq = EqMath.parametricPresets.getValue("Rock Stadium"),
+                graphicEq = GraphicEqParameters(
+                    bypassed = false,
+                    bandGainsDb = EqMath.graphicPresets.getValue("Rock & Metal"),
+                    activePresetName = "Rock & Metal"
+                )
+            )
+            dao.insertPreset(
+                PresetEntity(
+                    name = "Rock Stadium Live",
+                    category = "Factory",
+                    payloadJson = snapshotAdapter.toJson(rockPayload)
+                )
+            )
         }
         if (dao.getSceneCount() == 0) {
             val defaultScene = ConsoleSnapshotPayload(

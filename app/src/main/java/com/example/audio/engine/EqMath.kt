@@ -187,6 +187,26 @@ object EqMath {
                 ParametricBand(EqBandId.HIGH, 11500f, 2.0f, 0.8f, true)
             ),
             activePresetName = "Deep Sub Bass"
+        ),
+        "EDM Festival" to ParametricEqParameters(
+            hpf = FilterPassConfig(enabled = true, frequencyHz = 30f),
+            bands = listOf(
+                ParametricBand(EqBandId.LOW, 55f, 7.0f, 0.8f, true),
+                ParametricBand(EqBandId.LOW_MID, 300f, -2.5f, 1.2f, true),
+                ParametricBand(EqBandId.HIGH_MID, 4000f, 4.0f, 1.0f, true),
+                ParametricBand(EqBandId.HIGH, 12000f, 5.0f, 0.7f, true)
+            ),
+            activePresetName = "EDM Festival"
+        ),
+        "Rock Stadium" to ParametricEqParameters(
+            hpf = FilterPassConfig(enabled = true, frequencyHz = 45f),
+            bands = listOf(
+                ParametricBand(EqBandId.LOW, 90f, 4.0f, 0.9f, true),
+                ParametricBand(EqBandId.LOW_MID, 500f, -3.0f, 1.5f, true),
+                ParametricBand(EqBandId.HIGH_MID, 2200f, 4.5f, 1.1f, true),
+                ParametricBand(EqBandId.HIGH, 8500f, 3.5f, 0.9f, true)
+            ),
+            activePresetName = "Rock Stadium"
         )
     )
 
@@ -227,6 +247,24 @@ object EqMath {
             1f, -1f, -2f, -2.5f, -2f, -1f, 0f, 0.5f,
             1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4f,
             3.5f, 3f, 2.5f, 2f, 1.5f, 1f, 0.5f
+        ),
+        "Hip-Hop Heavy" to listOf(
+            6f, 8.5f, 10f, 9.5f, 8f, 5f, 2f, 0f,
+            -1.5f, -2f, -1.5f, 0f, 1f, 2f, 2.5f, 2f,
+            1.5f, 2f, 2.5f, 3.5f, 4f, 3.5f, 3f, 2.5f,
+            2f, 2f, 1.5f, 1f, 0.5f, 0f, -0.5f
+        ),
+        "Rock & Metal" to listOf(
+            -2f, 1f, 3.5f, 4f, 3f, 1.5f, 0f, -1f,
+            -2f, -1.5f, 0f, 1.5f, 3f, 4f, 4.5f, 3.5f,
+            2f, 2.5f, 3.5f, 4.5f, 5f, 4.5f, 4f, 3.5f,
+            3f, 2.5f, 2f, 1.5f, 1f, 0.5f, 0f
+        ),
+        "Jazz & Acoustic" to listOf(
+            2f, 3f, 2f, 1f, 0.5f, 0f, -0.5f, -1f,
+            -0.5f, 0f, 0.5f, 1f, 1.5f, 2f, 2.5f, 3f,
+            3.5f, 3.5f, 3f, 2.5f, 2f, 2.5f, 3f, 3.5f,
+            4f, 4f, 3.5f, 2.5f, 1.5f, 1f, 0.5f
         )
     )
 
