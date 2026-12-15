@@ -479,6 +479,32 @@ class GlobalAudioEffectController(
         var sharedInstance: GlobalAudioEffectController? = null
             private set
         private const val MAX_TRACKED_MEDIA_SESSIONS = 16
+        private val pendingSessionLock = Any()
+        private val pendingSessionIds = linkedSetOf<Int>()
+
+        fun dispatchAudioSessionOpened(sessionId: Int) {
+            if (sessionId <= 0) return
+            synchronized(pendingSessionLock) {
+                val controller = sharedInstance
+                if (controller != null) {
+                    controller.onAudioSessionOpened(sessionId)
+                } else if (pendingSessionIds.size < MAX_TRACKED_MEDIA_SESSIONS) {
+                    pendingSessionIds.add(sessionId)
+                }
+            }
+        }
+
+        fun dispatchAudioSessionClosed(sessionId: Int) {
+            if (sessionId <= 0) return
+            synchronized(pendingSessionLock) {
+                val controller = sharedInstance
+                if (controller != null) {
+                    controller.onAudioSessionClosed(sessionId)
+                } else {
+                    pendingSessionIds.remove(sessionId)
+                }
+            }
+        }
     }
 
     private val lock = Any()
@@ -496,7 +522,13 @@ class GlobalAudioEffectController(
     private val _snapshot = MutableStateFlow(GlobalEqSnapshot())
     val snapshot: StateFlow<GlobalEqSnapshot> = _snapshot.asStateFlow()
 
-    init { sharedInstance = this }
+    init {
+        synchronized(pendingSessionLock) {
+            sharedInstance = this
+            pendingSessionIds.toList().forEach { onAudioSessionOpened(it) }
+            pendingSessionIds.clear()
+        }
+    }
 
     fun onAudioSessionOpened(sessionId: Int) {
         synchronized(lock) {
@@ -592,7 +624,9 @@ class GlobalAudioEffectController(
             requestedEnabled = false
             releaseEffectHandlesLocked(clearTrackedSessions = true)
             _snapshot.value = GlobalEqSnapshot()
-            if (sharedInstance === this) sharedInstance = null
+            synchronized(pendingSessionLock) {
+                if (sharedInstance === this) sharedInstance = null
+            }
         }
     }
 
